@@ -37,14 +37,6 @@
 - 儲槽液面固定，不會因為流進流出而改變。
 - 3D 的管徑放大 6 倍，液體的顏色只是方便分辨。
 
-## 放上 GitHub Pages
-
-1. 把 `index.html`、`flow.js`、`test.html`、`README.md` 放在 repo 最外層。
-2. Settings → Pages，Source 選 Deploy from a branch，選放檔案的分支和 `/(root)`，按 Save。
-3. 打開 `https://帳號.github.io/repo名稱/test.html`，全部通過再給學生用。
-
-在自己電腦上試，直接打開 `index.html` 就可以，不用架伺服器。
-
 ## 檔案
 
 | 檔案 | 內容 |
