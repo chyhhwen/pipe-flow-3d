@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>檢查 flow.js</title>
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#ffffff,#15191b);--ink:light-dark(#10191d,#eef5f7);--ink2:light-dark(#4a5a61,#a8c0c8);--tint:light-dark(#a0195c,#ff8fc4);--on-tint:light-dark(#ffffff,#3d0520);--alert:light-dark(#b3300c,#ffb092);--line:light-dark(rgba(16,25,29,.17),rgba(255,255,255,.2))}
+*{box-sizing:border-box}
+html{font-size:106.25%}
+body{max-width:54rem;margin:0 auto;padding:28px 20px 60px;background:var(--paper);color:var(--ink);font:1rem/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+h1{margin:0 0 4px;font-size:1.65rem}
+h2{margin:32px 0 6px;font-size:1.15rem}
+p{margin:0 0 8px;color:var(--ink2)}
+#sum{font-size:1.15rem;font-weight:600;color:var(--ink)}
+ul{margin:0;padding:0;list-style:none}
+li{display:flex;flex-wrap:wrap;gap:0 14px;padding:7px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+li b{flex:none;width:3.2rem;font-weight:600}
+li span{flex:1 1 14rem}
+li em{flex:2 1 16rem;font-style:normal;color:var(--ink2)}
+.no b,.no em{color:var(--alert)}
+button{height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--tint);color:var(--on-tint);font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--tint);outline-offset:2px}
+</style>
+</head>
+<body>
+<h1>檢查 flow.js</h1>
+<p id="sum" role="status">檢查中…</p>
+<p>改過 flow.js 之後打開這頁。全部通過才上線；有不符的，按「複製結果」就能整份貼給別人看。</p>
+<button id="copy" type="button">複製結果</button>
+<h2>物性和摩擦係數：和查得到的值比</h2><ul id="data"></ul>
+<h2>課本例題：Geankoplis 第 2.10 節</h2>
+<p>課本的 f 是從圖上讀的，這裡用 Colebrook 式算，所以差 1% 到 2% 是正常的。</p>
+<ul id="book"></ul>
+<h2>管件係數 K：Geankoplis 表 2.10-1、2.10-2，和 Perry 手冊</h2><ul id="fit"></ul>
+<h2>道理上一定要對的事</h2><ul id="logic"></ul>
+<h2>畫圖規則：碰到就接通</h2><ul id="draw"></ul>
+<h2>隨機亂畫的管路：流量守恆、能量收支、畫圖規則</h2><ul id="chaos"></ul>
+
+<script src="flow.js"></script>
+<script>
+const $ = id => document.getElementById(id), tally = [0, 0];
+function row(box, ok, name, detail){
+  const li = document.createElement('li'), put = (tag, t) => { const n = document.createElement(tag); n.textContent = t; li.append(n); };
+  put('b', ok ? '通過' : '不符'); put('span', name); put('em', detail); li.className = ok ? '' : 'no'; $(box).append(li); tally[1]++; if (ok) tally[0]++;
+}
+const sig = v => Math.abs(v)>=1e5 || Math.abs(v)<1e-3 && v ? v.toExponential(2) : String(+v.toPrecision(4));
+const near = (box, name, got, want, percent, unit) => { const u = unit ? ' '+unit : '', off = Math.abs(got/want-1)*100; row(box, off<=percent, name, `${sig(got)}${u}，應為 ${sig(want)}${u}（差 ${off.toFixed(2)}%，允許 ${percent}%）`); };
+const yes = (box, name, ok, detail) => row(box, ok, name, detail);
+const HOUR = 3600, copy = o => structuredClone(o), sample = word => copy(SAMPLES.find(s => s.name.includes(word)).net), flow = net => budget(solve(net)).through*HOUR;
+
+/* 1. 物性和摩擦係數 */
+{
+  const a = props({k:'water', t:20}), b = props({k:'water', t:80});
+  near('data', '水 20 °C 密度', a.rho, 998.2, .1, 'kg/m³'); near('data', '水 20 °C 黏度', a.mu*1000, 1.002, .5, 'mPa·s'); near('data', '水 20 °C 蒸氣壓', a.pv/1000, 2.339, .5, 'kPa');
+  near('data', '水 80 °C 密度', b.rho, 971.8, .1, 'kg/m³'); near('data', '水 80 °C 黏度', b.mu*1000, .3544, .5, 'mPa·s'); near('data', '水 80 °C 蒸氣壓', b.pv/1000, 47.39, .5, 'kPa');
+  near('data', '層流 f = 16/Re（Re 1,000）', fanning(1000, .01), .016, .01);
+  near('data', '光滑管 Re 10⁵ 的 f', fanning(1e5, 0), .018/4, 1); near('data', 'ε/D 0.001、Re 10⁵ 的 f', fanning(1e5, .001), .0222/4, 1); near('data', 'ε/D 0.0001、Re 10⁶ 的 f', fanning(1e6, .0001), .0134/4, 1);
+}
+
+/* 2. 課本例題 */
+{
+  const dp = (rho, mu, D, L, v, rough) => { const Re = rho*v*D/mu; return {Re, F:4*fanning(Re, rough)*L/D*v*v/2}; };
+  const x = dp(875, 1.13e-3, .00222, .317, .275, 0); near('book', '例 2.10-1 毛細管的雷諾數', x.Re, 473, .5); near('book', '例 2.10-2 毛細管的壓降', x.F*875, 640, .5, 'Pa');
+  const y = dp(801, 4.46e-3, .0525, 36.6, 4.57, .046/52.5); near('book', '例 2.10-3 鋼管的雷諾數', y.Re, 43090, .5); near('book', '例 2.10-3 鋼管的摩擦損失', y.F, 174.7, 2, 'J/kg');
+  near('book', '例 2.10-6 重力流的流量', flow(sample('2.10-6')), .223*.0283168*HOUR, 2, 'm³/h');
+  const u = pumps(solve(sample('2.10-7')))[0]; near('book', '例 2.10-7 泵的軸功率', u.power/1000, 1.182, 1, 'kW');
+}
+
+/* 3. 管件係數。從解出來的結果裡讀 K，確認畫出來的形狀有對到正確的係數 */
+{
+  const K_ = (net, kind) => +solve(net).parts.flat().filter(t => t.kind===kind).reduce((t, p) => t+p.k, 0).toFixed(4), is = (name, got, want) => near('fit', name, got, want, .1);
+  const bent = (x, y) => plan([[0,3,3], [6,3], [6+x,3+y]], [[0,1,52.5], [1,2,52.5]]);
+  is('90° 彎頭', K_(bent(0, -3), 'bend'), .75); is('45° 彎頭', K_(bent(3, -3), 'bend'), .35); is('儲槽入口', K_(bent(0, -3), 'in'), .55); is('流到大氣的出口', K_(bent(0, -3), 'jet'), 1);
+  const n = sample('縮管'); is('縮管 0.55(1 − A₂/A₁)', K_(n, 'shrink'), .3986); is('擴管 (1 − A₁/A₂)²', K_(n, 'grow'), .5252); is('流進儲槽的出口', K_(n, 'out'), 1);
+  const tee = (from, to) => plan([[0,4,3], [5,4], [10,4], [5,1]], [[0,1,52.5], [1,2,52.5,0,valve(.5, +(to==='run'))], [1,3,52.5,0,valve(.5, +(to==='branch'))]]), through = net => { const R = solve(net); return R.parts.reduce((t, p, i) => t+(R.Q[i] ? p.filter(c => c.kind==='tee').reduce((a, c) => a+c.k, 0) : 0), 0); }; is('三通直行', through(tee(0, 'run')), .4); is('三通轉彎', through(tee(0, 'branch')), 1);
+  for (const [kind, open, k, name] of [['globe', 1, 6, '球形閥全開'], ['globe', .5, 9.5, '球形閥半開'], ['gate', 1, .17, '閘閥全開'], ['gate', .75, .9, '閘閥 3/4 開'], ['gate', .5, 4.5, '閘閥半開'], ['gate', .25, 24, '閘閥 1/4 開'], ['gate', .125, 96, '閘閥 1/8 開（表外，依 1/開度² 放大）']]){ const m = bent(0, -3); m.pipes[0].on = [valve(.5, open, kind)]; is(name, K_(m, 'valve'), k); }
+  for (const [kind, base, Re, k, name] of [['bend', .75, 50, 17, '90° 彎頭'], ['bend', .75, 200, 2.5, '90° 彎頭'], ['bend', .75, 1000, .85, '90° 彎頭'], ['tee', 1, 100, 4.8, '三通'], ['globe', 6, 400, 14, '球形閥']]) is(`層流 Re ${Re} 的${name}`, base*lowRe(kind, Re), k);
+  const slow = sample('甘油'); is('層流的入口（動能要乘 2）', K_(slow, 'in'), 1.1); is('層流的出口動能（乘 2）', K_(slow, 'jet'), 2);
+}
+
+/* 4. 道理上一定要對的事 */
+{
+  const g = sample('甘油'), R = solve(g), D = g.pipes[0].d/1000, F = props(g.fluid), pipe = R.parts[0].find(t => t.kind==='pipe').h; near('logic', '層流損失符合 Hagen–Poiseuille 式', pipe, 128*F.mu*10*R.Q[0]/(Math.PI*F.rho*G*D**4), .01, 'm');
+  const par = solve(plan([[0,4,3], [3,4], [3,6], [9,6], [9,4], [3,2], [9,2], [13,4,1]], [[0,1,77.93], [1,2,40.89], [2,3,40.89], [3,4,40.89], [1,5,40.89], [5,6,40.89], [6,4,40.89], [4,7,77.93]])); near('logic', '兩條一樣的並聯支管，流量各半', par.Q[1]/par.Q[0], .5, .01);
+  const p2 = solve(sample('並聯')), drop = ids => ids.reduce((t, i) => t+p2.H[p2.net.pipes[i].a]-p2.H[p2.net.pipes[i].b], 0); near('logic', '粗細不同的並聯支管，損失相等', drop([1, 2, 3]), drop([4, 5, 6]), .01, 'm');
+  const s1 = sample('虹吸'), s2 = sample('虹吸'); s2.nodes[1].y = s2.nodes[2].y = 8; [0, 2].forEach(i => { s2.pipes[i].len = drawn(s1, s1.pipes[i]); }); near('logic', '虹吸的最高點抬高，管長不變，流量不變', flow(s2), flow(s1), .01, 'm³/h');
+  yes('logic', '虹吸最高點是負壓', solve(s1).state(1, .5).p<0, `${(solve(s1).state(1, .5).p/1000).toFixed(1)} kPa（表壓）`);
+  const n = sample('縮管'), T = solve(n); yes('logic', '管子變細，流速變快、水柱變矮', T.info[1].v>T.info[0].v && T.state(1, .1).level<T.state(0, .9).level, `流速 ${T.info[0].v.toFixed(2)} → ${T.info[1].v.toFixed(2)} m/s，水柱 ${(T.state(0, .9).level-2).toFixed(2)} → ${(T.state(1, .1).level-2).toFixed(2)} m`);
+  const a = copy(SAMPLES[0].net), b = copy(a), c = copy(a); b.pipes[0].on[1].open = .3; c.pipes[0].on[1].open = 0; yes('logic', '閥關小流量變少，關死就不流', flow(b)<flow(a) && flow(c)===0, `${flow(a).toFixed(2)} → ${flow(b).toFixed(2)} → ${flow(c).toFixed(2)} m³/h`);
+  const w = copy(a); w.pipes[0].on[0].H0 = 3; yes('logic', '泵的關閉揚程不夠，液體不會倒流，也不會往上', flow(w)===0 && warnings(solve(w))[0]?.id==='weak', `流量 ${flow(w)}，警告 ${warnings(solve(w)).map(t => t.id)}`);
+  const up6 = solve(plan([[0,0,2], [5,0], [5,6]], [[0,1,52.5], [1,2,52.5]])), hi = warnings(up6)[0]; yes('logic', '出口比液面高：流不過去，也不會從開口倒灌', up6.Q.every(q => q===0) && hi?.id==='high' && Math.abs(hi.want-4)<1e-6, `流量 ${up6.Q.join('、')}，提示出口高 ${hi?.want} m`);
+  const q = copy(a), h = solve(a), up = pumps(h)[0]; Object.assign(q.pipes[0].on[0], {mode:'flow', Q:up.Q}); near('logic', '「給泵求流量」和「給流量求揚程」互相對得回來', pumps(solve(q))[0].H, up.H, .01, 'm');
+  const loop = sample('封閉'), RL = solve(loop), L1 = pumps(RL)[0].H, tall = copy(loop); tall.nodes[2].y = tall.nodes[3].y = 30; [1, 3].forEach(i => { tall.pipes[i].len = drawn(loop, loop.pipes[i]); }); near('logic', '封閉迴路拉高 4 倍，管長不變，需要的揚程不變', pumps(solve(tall))[0].H, L1, .01, 'm');
+  yes('logic', '封閉迴路沒有壓力基準，壓力最低的接頭當作 0', Math.abs(Math.min(...RL.H.map((h, i) => h-loop.nodes[i].y)))<1e-9, `最低 ${Math.min(...RL.H.map((h, i) => h-loop.nodes[i].y)).toFixed(3)} m`);
+  const still = plan([[0,5,3], [0,2], [6,2], [6,8,.1]], [[0,1,154.05], [1,2,154.05,0,pumpBy(.5, {mode:'flow', Q:1e-5})], [2,3,154.05]]), z = pumps(solve(still))[0], Fw = props(water(20)); near('logic', '幾乎不流動時，NPSH = 液面高度 + (大氣壓 − 蒸氣壓)/ρg', z.npsh, 6+(ATM-Fw.pv)/(Fw.rho*G), .1, 'm');
+  yes('logic', '80 °C 的水往上吸，會警告空蝕；20 °C 不會', warnings(solve(sample('空蝕')))[0]?.id==='cavitate' && !warnings(solve({...sample('空蝕'), fluid:water(20)})).length, 'NPSH ' + [80, 20].map(t => pumps(solve({...sample('空蝕'), fluid:water(t)}))[0].npsh.toFixed(2)+' m').join('、'));
+}
+
+/* 5. 畫圖規則 */
+{
+  const start = () => plan([[0,5,2], [10,5]], [[0,1,52.5,40]]), add = (net, p, q, d=52.5) => { net.pipes.push({a:nodeAt(net, {x:p[0], y:p[1]}), b:nodeAt(net, {x:q[0], y:q[1]}), d, len:null, on:[]}); tidy(net); return net; }, shape = net => `${net.nodes.length} 個接頭、${net.pipes.length} 段`;
+  const rule = (name, net, nodes, pipes) => yes('draw', name, net.nodes.length===nodes && net.pipes.length===pipes, `${shape(net)}，應為 ${nodes} 個接頭、${pipes} 段`);
+  rule('兩根管子交叉，變成四通', add(start(), [5,2], [5,8]), 5, 4); rule('拉到另一根管子中間，變成三通', add(start(), [4,1], [4,5]), 4, 3); rule('在同一段上重畫，不會多出一根', add(start(), [2,5], [6,5]), 2, 1); rule('接著往前畫、管徑一樣，併成一段', add(start(), [10,5], [14,5]), 2, 1); rule('接著往前畫、管徑不同，不合併', add(start(), [10,5], [14,5], 26.64), 3, 2);
+  const t = add(start(), [4,1], [4,5]); near('draw', '切開寫了實際長度的管子，長度依比例分', lengthOf(t, t.pipes.find(p => t.nodes[p.a].tank || t.nodes[p.b].tank)), 16, .01, 'm');
+  t.pipes = t.pipes.filter(p => ![p.a, p.b].some(n => t.nodes[n].y===1)); tidy(t); rule('刪掉支管，剩下的併回一段', t, 2, 1); near('draw', '併回來之後，實際長度不變', lengthOf(t, t.pipes[0]), 40, .01, 'm');
+  const p = plan([[0,5,2], [5,5], [10,5]], [[0,1,52.5], [2,1,52.5,0,{...pumpBy(.25), dir:-1}]]); tidy(p); const c = p.pipes[0].on[0], a = p.nodes[p.pipes[0].a], b = p.nodes[p.pipes[0].b]; yes('draw', '反著接的兩段合併後，泵的位置和方向不變', p.pipes.length===1 && Math.abs(a.x+(b.x-a.x)*c.at-8.75)<1e-6 && Math.sign(b.x-a.x)*c.dir===1, `x = ${(a.x+(b.x-a.x)*c.at).toFixed(2)} m，往${Math.sign(b.x-a.x)*c.dir>0 ? '右' : '左'}`);
+}
+
+/* 6. 隨機亂畫 1,500 張圖。亂數種子固定，每次結果一樣 */
+{
+  let seed = 20261222; const rnd = () => { seed = seed+0x6D2B79F5|0; let t = Math.imul(seed^seed>>>15, 1|seed); t = t+Math.imul(t^t>>>7, 61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }, int = (a, b) => a+Math.floor(rnd()*(b-a+1)), pick = a => a[int(0, a.length-1)];
+  let n = 0, lost = 0, water_ = 0, energy = 0, broken = 0, pipes = 0; const t0 = performance.now();
+  for (let k=0; k<1500; k++){
+    const net = {fluid:pick([water(20), water(80), {k:'oil'}, {k:'glycerol'}]), eps:.046, nodes:[], pipes:[]}; for (let i=0, m=int(1, 4); i<m; i++) net.nodes.push({x:int(0, 3)*4+i, y:int(0, 12), tank:{h:int(1, 30)/10, p:0}});
+    for (let i=0, m=int(1, 12); i<m; i++){ const a = int(0, net.nodes.length-1), A = net.nodes[a], r = rnd(), b = nodeAt(net, r<.4 ? {x:int(0, 14), y:A.y} : r<.8 ? {x:A.x, y:int(0, 12)} : {x:int(0, 14), y:int(0, 12)}); if (a!==b) net.pipes.push({a, b, d:pick(SIZES)[1], len:null, on:[]}); tidy(net); if (rnd()<.15 && net.pipes.length){ net.pipes.splice(int(0, net.pipes.length-1), 1); tidy(net); } }
+    for (const p of net.pipes){ if (rnd()<.25) p.on.push({t:'valve', at:.3, kind:pick(['gate', 'globe']), open:pick([0, .2, .5, 1])}); if (rnd()<.2) p.on.push({t:'pump', at:.6, dir:pick([1, -1]), mode:pick(['flow', 'curve']), Q:int(1, 80)/HOUR, H0:int(5, 60), Qm:int(5, 120)/HOUR, eff:.65, npshr:3}); }
+    if (!net.pipes.length) continue; n++; pipes += net.pipes.length; const R = solve(net), B = budget(R); if (!R.good){ lost++; continue; }
+    net.nodes.forEach((m, i) => { if (!m.tank && R.at[i].length>1) water_ = Math.max(water_, Math.abs(R.at[i].reduce((t, j) => t+(net.pipes[j].b===i ? R.Q[j] : -R.Q[j]), 0))); });
+    if (B.through>1e-4) energy = Math.max(energy, Math.abs(B.pump-B.lift-B.loss)/Math.max(1, Math.abs(B.pump)+Math.abs(B.lift)));
+    net.pipes.forEach((p, i) => { net.nodes.forEach((m, j) => { if (j===p.a || j===p.b) return; const t = along(net, p, m); if (t.off<TOUCH*.8 && t.s>.01 && t.s<.99) broken++; }); net.pipes.forEach((q, j) => { if (j>i && (p.a===q.a && p.b===q.b || p.a===q.b && p.b===q.a)) broken++; }); });
+  }
+  yes('chaos', '每一張都算得出來', lost===0, `${n} 張圖、${pipes} 段管子，${lost} 張沒收斂，共 ${(performance.now()-t0).toFixed(0)} ms`);
+  yes('chaos', '每個接頭流入等於流出', water_*HOUR<2e-3, `最大差 ${(water_*HOUR).toExponential(1)} m³/h`); yes('chaos', '泵和位差給的能量，等於提升加損失', energy<1e-3, `最大差 ${(energy*100).toExponential(1)}%`); yes('chaos', '碰到的管子都有接通，沒有重疊', broken===0, `${broken} 處違反`);
+}
+
+$('sum').textContent = `${tally[0]}/${tally[1]} 項通過。` + (tally[0]===tally[1] ? '可以上線。' : '有不符的項目，先不要上線。');
+$('copy').onclick = async () => {
+  const text = [$('sum').textContent, ...[...document.querySelectorAll('li')].map(li => [...li.children].map(c => c.textContent).join('｜'))].join('\n');
+  try { await navigator.clipboard.writeText(text); $('copy').textContent = '已複製'; } catch { $('copy').textContent = '複製失敗，請直接選取文字'; }
+  setTimeout(() => { $('copy').textContent = '複製結果'; }, 2000);
+};
+</script>
+</body>
+</html>

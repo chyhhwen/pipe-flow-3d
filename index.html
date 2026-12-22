@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>畫管路，看流動</title>
+<meta name="description" content="給化工系學生的流體輸送練習：在瀏覽器畫管路，立刻看到液體在玻璃管裡怎麼流、壓力怎麼變，並列出每一步算式。">
+<meta name="theme-color" content="#07303d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2307303d'/%3E%3Cpath d='M4 23h13a4 4 0 0 0 4-4V5' fill='none' stroke='%232f9bd8' stroke-width='6'/%3E%3Cpath d='M10 19V9' stroke='%23fff' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+/* 顏色只在這裡改；畫板和 3D 也讀這些變數。light-dark(亮色, 暗色)。
+   藍色只代表液體，洋紅只代表選到的東西，橘紅只代表警告。 */
+:root{
+  color-scheme:light dark;
+  --paper:light-dark(#ffffff,#15191b); --grid:light-dark(#e6ecee,#22292c); --grid5:light-dark(#ccd7db,#364146);
+  --ink:light-dark(#10191d,#eef5f7); --ink2:light-dark(#4a5a61,#a8c0c8);
+  --tint:light-dark(#a0195c,#ff8fc4); --on-tint:light-dark(#ffffff,#3d0520); --alert:light-dark(#b3300c,#ffb092);
+  --fill:light-dark(rgba(16,25,29,.06),rgba(255,255,255,.1)); --line:light-dark(rgba(16,25,29,.17),rgba(255,255,255,.2));
+  --glass:light-dark(rgba(255,255,255,.78),rgba(38,48,52,.78));
+  --deep:#07303d; --deep2:#0f4657; --fluid:#2e99d6
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more){:root{--glass:light-dark(#ffffff,#26302f);--line:var(--ink2)}}
+
+*{box-sizing:border-box;min-width:0}
+html{font-size:106.25%;height:100%}  /* 17px，會跟著瀏覽器的字級設定放大 */
+body{margin:0;height:100%;background:var(--paper);color:var(--ink);-webkit-font-smoothing:antialiased;
+  font:1rem/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+h1,h2,p,ol{margin:0}
+
+main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);height:100vh;height:100dvh;min-height:36rem}
+.side{display:flex;flex-direction:column;min-height:0}
+#right{color-scheme:dark;color:var(--ink);background:var(--deep)}   /* 右邊固定深色，玻璃管才會亮 */
+
+button,input,select{font:inherit;color:inherit}
+button,select{cursor:pointer}
+button{height:44px;min-width:44px;padding:0 13px;border:3px solid transparent;border-radius:22px;background:none;background-clip:padding-box;white-space:nowrap;touch-action:manipulation;transition:transform .12s}
+button:active{transform:scale(.95)}
+@media (hover:hover){button:hover{background-color:var(--fill)}button[aria-pressed=true]:hover,button[aria-selected=true]:hover{filter:brightness(1.1)}}
+button[aria-pressed=true],button[aria-selected=true]{background-color:var(--tint);color:var(--on-tint)}
+#views [aria-pressed=true],#tabs [aria-selected=true]{background-color:rgba(255,255,255,.2);color:var(--ink)}
+.seg [aria-pressed=true]{background-color:var(--paper);color:var(--ink);box-shadow:0 0 0 .5px var(--line),0 1px 4px rgba(0,0,0,.16);font-weight:600}
+button:disabled{opacity:.38;cursor:default}
+:focus-visible{outline:3px solid var(--tint);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){button{transition:none}button:active{transform:none}}
+select{height:44px;padding:0 32px 0 16px;border:0;border-radius:22px;-webkit-appearance:none;appearance:none;background:var(--fill)
+  linear-gradient(45deg,transparent 50%,currentColor 50%) calc(100% - 19px) 20px/6px 6px no-repeat;
+  background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(-45deg,transparent 50%,currentColor 50%);
+  background-position:calc(100% - 20px) 20px,calc(100% - 14px) 20px;background-size:6px 6px;background-repeat:no-repeat}
+option,optgroup{color:var(--ink);background:var(--paper)}
+
+/* 模糊只用在浮在內容上的控制項 */
+.glass{display:flex;border-radius:22px;background:var(--glass);box-shadow:0 0 0 .5px var(--line),0 6px 20px rgba(0,0,0,.13);
+  -webkit-backdrop-filter:blur(18px) saturate(1.7);backdrop-filter:blur(18px) saturate(1.7)}
+.glass svg{display:block;width:24px;height:24px;margin:auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.glass .solid{fill:currentColor}
+
+#left>header{display:flex;align-items:center;gap:12px;padding:18px 22px 12px}
+h1{flex:1;font-size:1.55rem;line-height:1.2;font-weight:600;letter-spacing:-.01em}
+#samples{flex:none;max-width:9.5rem}
+
+/* 畫板 */
+#paper{position:relative;flex:1;min-height:0}
+#ed{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:default}
+#ed[data-tool=pipe],#ed[data-tool=tank],#ed[data-tool=pump],#ed[data-tool=valve]{cursor:crosshair}
+#ed text{font-size:13px;fill:var(--ink2);-webkit-user-select:none;user-select:none;font-variant-numeric:tabular-nums}
+#ed .g1{stroke:var(--grid);fill:none}
+#ed .g5{stroke:var(--grid5);fill:none}
+#ed .wall{stroke:var(--ink);stroke-linecap:round;fill:none}
+#ed .wet{stroke:var(--fluid);stroke-linecap:round;fill:none}
+#ed .dry{stroke:var(--paper);stroke-linecap:round;fill:none}
+#ed .halo{stroke:var(--tint);stroke-linecap:round;fill:none;opacity:.32}
+#ed .on{stroke:var(--tint)}
+#ed .flow{stroke:#fff;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+#ed .pool{fill:var(--fluid);opacity:.34}
+#ed .dev{fill:var(--paper);stroke:var(--ink);stroke-width:2;stroke-linejoin:round}
+#ed .dev .solid{fill:currentColor;stroke:none}
+#ed .dev.on{stroke:var(--tint);color:var(--tint)}
+#ed .ghost{stroke:var(--tint);stroke-width:4;stroke-dasharray:2 8;stroke-linecap:round}
+#ed .spot{fill:var(--tint)}
+#ed .mark circle{fill:var(--alert)}
+#ed .mark text{fill:var(--paper);font-size:16px;font-weight:700}
+#ed .tag{fill:var(--ink);paint-order:stroke;stroke:var(--paper);stroke-width:5px;stroke-linejoin:round}
+#edit{position:absolute;top:0;right:22px}
+#foot{position:absolute;left:0;right:0;bottom:12px;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 12px;pointer-events:none}
+#foot>*{pointer-events:auto}
+#hint{max-width:34rem;text-align:center;font-size:.88rem;color:var(--ink2);pointer-events:none;text-shadow:0 0 3px var(--paper),0 0 3px var(--paper),0 0 6px var(--paper)}
+#tools{border-radius:18px;padding:2px}
+#tools button{display:grid;justify-items:center;align-content:center;gap:1px;width:58px;height:54px;padding:0;border-radius:18px;font-size:.76rem;line-height:1.2}
+.seen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* 設定欄：左邊拉桿，右邊可以直接打數字 */
+#inspect{padding:12px 22px 14px;border-top:1px solid var(--line);min-height:11.4rem}
+#inspect header{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:0;min-height:34px}
+#inspect h2{font-size:1.05rem;font-weight:600}
+#local{flex:1;font-size:.82rem;color:var(--ink2);font-variant-numeric:tabular-nums}
+#rows{display:grid;grid-template-columns:repeat(auto-fit,minmax(17.5rem,1fr));gap:0 28px}
+.row{display:flex;align-items:center;gap:10px;height:44px}
+.row>label{flex:none;width:5.3em;font-size:.88rem}
+.row input[type=range]{flex:1;height:44px;margin:0;accent-color:var(--tint)}
+.row input[type=number]{flex:none;width:4.7em;height:34px;padding:0 6px;border:0;border-radius:8px;background:var(--fill);text-align:right;font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield}
+.row input::-webkit-outer-spin-button,.row input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.row>span{flex:none;width:3.1em;font-size:.8rem;color:var(--ink2)}
+.row select{flex:1}
+.seg{display:flex;flex:1;border-radius:22px;background:var(--fill)}
+.seg button{flex:1;padding:0 8px;font-size:.88rem}
+
+/* 3D */
+#stage{position:relative;flex:1;display:flex;flex-direction:column;min-height:0;overflow:hidden;background:radial-gradient(80% 70% at 50% 45%,var(--deep2),var(--deep))}
+#views{position:absolute;z-index:1;top:16px;right:16px;font-size:.88rem}
+#box{position:absolute;inset:0}
+#box canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#gl{cursor:grab}
+#gl:active{cursor:grabbing}
+#ov{pointer-events:none}
+#fail{position:absolute;inset:0;display:none;place-content:center;padding:24px;text-align:center}
+#answer{position:relative;margin-top:auto;padding:26px 24px 12px;background:linear-gradient(transparent,var(--deep) 60%);pointer-events:none}
+#big{font-size:2rem;line-height:1.2;font-weight:600;letter-spacing:-.01em}
+#sub{color:var(--ink2);font-variant-numeric:tabular-nums}
+#msg{min-height:2.9em;margin-top:4px;font-size:.92rem;font-variant-numeric:tabular-nums}
+#msg.bad{color:var(--alert);font-weight:600}
+
+/* 結果 */
+#result{flex:none;padding:0 24px 14px;border-top:1px solid var(--line)}
+#tabs{display:flex;gap:2px;margin:6px -10px 4px;overflow-x:auto;scrollbar-width:none}
+#tabs button{flex:none;font-size:.92rem}
+#panel{height:12.4rem;overflow:auto;scrollbar-width:thin}
+#note{margin-top:6px;font-size:.76rem;color:var(--ink2)}
+.lead{margin-bottom:6px;font-size:.92rem}
+.bars{display:grid;grid-template-columns:auto minmax(3rem,1fr) auto auto;gap:7px 14px;align-items:center;font-size:.88rem;font-variant-numeric:tabular-nums}
+.bars i{display:block;height:12px;min-width:2px;border-radius:0 4px 4px 0;background:var(--ink2)}
+.bars i.use{background:var(--fluid)}
+.bars b{font-weight:600;text-align:right}
+.bars em{font-style:normal;color:var(--ink2);text-align:right}
+.steps{padding-left:1.6em;font-size:.88rem;font-variant-numeric:tabular-nums}
+.steps li{padding:3px 0}
+.steps li::marker{color:var(--ink2)}
+.steps b{display:inline-block;min-width:5.4em;font-weight:600}
+.steps strong{font-weight:600;white-space:nowrap}
+.steps small{color:var(--ink2);font-size:.92em}
+table{width:100%;border-collapse:collapse;font-size:.85rem;font-variant-numeric:tabular-nums}
+th,td{padding:5px 8px 5px 0;text-align:right;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--ink2)}
+th:first-child,td:first-child{text-align:left}
+.plot{position:relative;height:100%}
+.plot svg{display:block;width:100%;height:100%;overflow:visible}
+.plot text{font-size:12.5px;fill:var(--ink2);font-variant-numeric:tabular-nums}
+.plot .name{fill:var(--ink)}
+.plot .axis{stroke:var(--line);fill:none}
+.plot .line{fill:none;stroke-width:2;stroke-linejoin:round}
+.tip{position:absolute;z-index:2;padding:4px 10px;border-radius:10px;background:var(--glass);box-shadow:0 0 0 .5px var(--line);font-size:.8rem;white-space:nowrap;pointer-events:none}
+.copy{float:right;margin-left:10px;font-size:.84rem;background-color:var(--fill)}
+
+@media (max-width:860px){   /* 窄螢幕改成一欄：3D 黏在最上面，調下面的數值時還看得到 */
+  main,.side{display:contents}
+  body{height:auto}
+  #left>header{order:0;padding:10px 16px}
+  h1{font-size:1.25rem}
+  body>main{display:flex;flex-direction:column;height:auto;min-height:0}
+  #stage{order:1;position:sticky;top:0;z-index:3;flex:none;height:40vh;height:40svh;min-height:16.5rem;color-scheme:dark;color:var(--ink)}
+  #paper{order:2;flex:none;height:43vh;height:43svh;min-height:18.5rem}
+  #inspect{order:3;padding:10px 16px 14px;min-height:0}
+  #result{order:4;color-scheme:dark;color:var(--ink);background:var(--deep);padding:4px 16px 24px}
+  #edit{top:8px;right:12px}
+  #views{top:8px;right:8px}
+  #answer{padding:22px 16px 6px}
+  #big{font-size:1.35rem}
+  #sub{font-size:.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #msg{min-height:2.7em;margin-top:0;font-size:.82rem;line-height:1.35}
+  #panel{height:auto;min-height:13rem}
+  .plot{height:15rem}
+  .steps b{display:block}
+}
+@media (max-width:400px){#tools button{width:52px}}
+</style>
+</head>
+<body>
+<main>
+  <div class="side" id="left">
+    <header>
+      <h1>畫管路，看流動</h1>
+      <select id="samples" aria-label="載入範例"><option value="">範例</option></select>
+    </header>
+    <section id="paper" aria-label="管路側視圖">
+      <svg id="ed" role="img"></svg>
+      <div class="glass" id="edit" role="toolbar" aria-label="編輯"></div>
+      <div id="foot">
+        <p id="hint" role="status"></p>
+        <div class="glass" id="tools" role="toolbar" aria-label="工具"></div>
+      </div>
+      <ul class="seen" id="parts" aria-label="管路上的東西"></ul>
+    </section>
+    <section id="inspect" aria-label="設定">
+      <header><h2 id="what"></h2><p id="local"></p></header>
+      <div id="rows"></div>
+    </section>
+  </div>
+  <div class="side" id="right">
+    <section id="stage" aria-label="立體流動">
+      <div class="glass" id="views" role="toolbar" aria-label="顯示"></div>
+      <div id="box">
+        <canvas id="gl" role="img" aria-label="玻璃管路和裡面流動的液體"></canvas><canvas id="ov" aria-hidden="true"></canvas>
+        <p id="fail">3D 顯示不出來：three.js 沒有載入，或瀏覽器不支援 WebGL。畫板和計算仍然可以用。</p>
+      </div>
+      <div id="answer"><h2 id="big"></h2><p id="sub"></p><p id="msg" role="status"></p></div>
+    </section>
+    <section id="result" aria-label="計算結果">
+      <div id="tabs" role="tablist"></div>
+      <div id="panel" role="tabpanel" tabindex="0"></div>
+      <p id="note"></p>
+    </section>
+  </div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="flow.js"></script>
+<script>
+/* ========== 1. 狀態與共用 ========== */
+const $ = id => document.getElementById(id);
+const calm = matchMedia('(prefers-reduced-motion:reduce)');
+let net, R, W = [], past = [], next = [], picks = [];   // R 是解、W 是警告、picks 是 3D 上量測的位置
+let sel = null;      // 選到的東西：{n 接頭} 或 {p 管子} 或 {p, k 管子上第幾個元件}
+let tool = 'pick', bore = 52.5, tip = '';
+
+const HOUR = 3600, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const TONE = {water:'#2e99d6', ethanol:'#20a38e', benzene:'#5aa15a', oil:'#b68a2b', glycerol:'#9386db', custom:'#6598af'};   // 只是方便分辨，不是真的顏色。亮度算過，在白紙和深色 3D 上對比都有 3:1，改的時候要一起顧到
+function num(v, n=3){            // n 位有效數字
+  const a = Math.abs(v); if (a<1e-12) return '0';
+  if (a<1e-4) return `${(v/10**Math.floor(Math.log10(a))).toFixed(n-1)}×10${String(Math.floor(Math.log10(a))).replace(/[-\d]/g, c => '⁰¹²³⁴⁵⁶⁷⁸⁹'[c] ?? '⁻')}`;
+  return (a>=10**(n-1) ? (+v.toPrecision(n)).toLocaleString('en-US') : v.toPrecision(n)).replace('-', '−');
+}
+const raw = v => String(+(+v).toPrecision(4)).replace('-', '−');   // 給定的數字照原樣寫，不補零
+const flowText = Q => Q*HOUR>=1 ? `${num(Q*HOUR)} m³/h` : `${num(Q*60000)} L/min`;
+const regime = Re => Re<=2100 ? '層流' : Re<4000 ? '過渡區' : '紊流';
+const inch = d => { const s = SIZES.find(s => Math.abs(s[1]-d)<.03); return s ? `${s[0]}″` : ''; };
+const pipeName = p => inch(p.d) ? `${inch(p.d)} 管` : `內徑 ${raw(p.d)} mm 管`;
+const fluidName = () => FLUIDS[net.fluid.k].name + (net.fluid.k==='water' ? ` ${raw(net.fluid.t)} °C` : net.fluid.k==='custom' ? '液體' : '');
+const dev = () => sel && sel.k!==undefined ? net.pipes[sel.p].on[sel.k] : null;
+
+/* ========== 2. 改動：每次改完都走 refresh ========== */
+const snap = () => JSON.stringify({net, sel});
+function remember(){ past.push(snap()); if (past.length>100) past.shift(); next = []; }
+function restore(from, to){ if (!from.length) return; to.push(snap()); ({net, sel} = JSON.parse(from.pop())); picks = []; tip = ''; fitBoard(); refresh(true); }
+function load(s){ remember(); net = structuredClone(s.net); sel = s.sel && {...s.sel}; tip = s.tip; picks = []; tool = 'pick'; fitBoard(); refresh(true); view.home(); }
+
+/* 改變管路形狀：做完整理一次（碰到就接通），再依座標找回剛剛選的東西 */
+function reshape(find){
+  tidy(net); sel = null; picks = [];
+  if (find?.node){ const n = net.nodes.findIndex(m => gap(m, find.node)<TOUCH); if (n>=0) sel = {n}; }
+  else if (find){ let best = 1; net.pipes.forEach((p, i) => { const t = along(net, p, find.pipe), s = clamp(t.s, 0, 1), d = t.off + Math.abs(t.s-s)*9; if (d<best){ best = d; sel = {p:i}; } }); }
+  roomy(); refresh(true);
+}
+function refresh(rebuild){
+  R = solve(net); W = warnings(R);
+  document.documentElement.style.setProperty('--fluid', TONE[net.fluid.k]);
+  drawBoard(); if (rebuild) drawInspector(); drawLocal(); view.update(); drawAnswer(); drawPanel(); sync();
+  try { localStorage.setItem('pipe-flow', JSON.stringify(net)); } catch {}   // 只存在自己的瀏覽器，重新整理不會不見
+}
+
+/* ========== 3. 畫板：側視圖，一格 1 公尺 ========== */
+const ed = $('ed'); let cam = {s:40, x:0, y:0}, drag = null, hover = null;
+const sx = x => cam.x + x*cam.s, sy = y => cam.y - y*cam.s;
+const at = e => { const r = ed.getBoundingClientRect(); return {x:(e.clientX-r.left-cam.x)/cam.s, y:-(e.clientY-r.top-cam.y)/cam.s}; };
+const foot = () => $('foot').offsetHeight + 14;   // 底下工具列佔掉的高度
+
+function tankBox(n){             // 儲槽的外框。管子往右接，槽就畫在左邊，讓接管口落在槽壁上
+  const N = net.nodes[n], to = R.at[n].map(i => { const m = net.nodes[other(net.pipes[i], n)], d = gap(m, N)||1; return [(m.x-N.x)/d, (m.y-N.y)/d]; });
+  const side = !to.length ? 0 : to.every(d => d[0]>.7) ? -1 : to.every(d => d[0]<-.7) ? 1 : 0, below = to.some(d => d[1]<-.7) ? 0 : .35;
+  return {x0:N.x+side-1, x1:N.x+side+1, y0:N.y-below, y1:N.y+N.tank.h+.5, level:N.y+N.tank.h};
+}
+function extent(){
+  const b = {x0:Infinity, x1:-Infinity, y0:Infinity, y1:-Infinity}, add = (x, y) => { b.x0 = Math.min(b.x0, x); b.x1 = Math.max(b.x1, x); b.y0 = Math.min(b.y0, y); b.y1 = Math.max(b.y1, y); };
+  net.nodes.forEach((n, i) => { add(n.x, n.y); if (n.tank){ const t = tankBox(i); add(t.x0, t.y0); add(t.x1, t.y1); } }); return b;
+}
+function fitBoard(){             // 四周至少留一格，上面避開編輯鈕，空白畫板是 14 × 9 公尺
+  R = solve(net); const w = ed.clientWidth, h = ed.clientHeight - foot() - 54; if (w<10 || h<10) return;
+  const b = net.nodes.length ? extent() : {x0:1, x1:13, y0:0, y1:8}, pad = 1.2, cx = (b.x0+b.x1)/2, cy = (b.y0+b.y1)/2, bw = Math.max(9, b.x1-b.x0+2*pad), bh = Math.max(6, b.y1-b.y0+pad);
+  const s = Math.min(64, (w-34)/bw, h/bh); cam = {s, x:w/2+17-cx*s, y:54+h/2+cy*s};
+}
+function roomy(){                // 畫到邊緣了就縮小一點，永遠有地方可以繼續畫
+  R = solve(net); if (!net.nodes.length) return; const b = extent(), w = ed.clientWidth, h = ed.clientHeight-foot();
+  if (sx(b.x0)<40 || sx(b.x1)>w-12 || sy(b.y1)<44 || sy(b.y0)>h) fitBoard();
+}
+
+const width = p => clamp(4+p.d*.085, 5, 24)*clamp(cam.s/42, .7, 1.25);   // 管子在畫板上的粗細
+const line = (a, b, cls, w='') => `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" class="${cls}"${w && ` stroke-width="${w.toFixed(1)}"`}/>`;
+const point = (p, s) => { const a = net.nodes[p.a], b = net.nodes[p.b]; return [sx(a.x+(b.x-a.x)*s), sy(a.y+(b.y-a.y)*s)]; };
+const PUMP = r => `<circle r="${r}"/><path class="solid" d="M${-.45*r} ${-.78*r}L${.9*r} 0L${-.45*r} ${.78*r}Z"/>`;
+const VALVE = c => `<path d="M-13-8L13 8V-8L-13 8Z"${c.open<=0 ? ' style="fill:currentColor"' : ''}/>${c.kind==='globe' ? '<circle class="solid" r="4.5"/>' : '<path d="M0 0V-13M-5-13H5"/>'}`;
+
+function drawBoard(){
+  const w = ed.clientWidth, h = ed.clientHeight, out = [], z = clamp(cam.s/42, .75, 1.15); ed.dataset.tool = tool;
+  /* 格線和高度 */
+  const x0 = Math.ceil(-cam.x/cam.s), x1 = Math.floor((w-cam.x)/cam.s), y0 = Math.ceil((cam.y-h)/cam.s), y1 = Math.floor(cam.y/cam.s), g = ['', ''];
+  for (let x=x0; x<=x1; x++) g[+(x%5===0)] += `M${sx(x).toFixed(1)} 0V${h}`;
+  for (let y=y0; y<=y1; y++) g[+(y%5===0)] += `M0 ${sy(y).toFixed(1)}H${w}`;
+  out.push(`<path class="g1" d="${g[0]}"/><path class="g5" d="${g[1]}"/>`);
+  for (let y=y0; y<=y1; y++) if (y%5===0 && sy(y)>50 && sy(y)<h-8) out.push(`<text class="tag" style="fill:var(--ink2)" x="8" y="${sy(y)+4}">${y} m</text>`);
+
+  /* 儲槽 */
+  const chosen = i => sel?.p===i && sel.k===undefined, lid = n => n.tank.p!==0;
+  net.nodes.forEach((n, i) => { if (!n.tank) return; const t = tankBox(i), X0 = sx(t.x0), X1 = sx(t.x1), Y0 = sy(t.y0), Y1 = sy(t.y1), L = sy(t.level), on = sel?.n===i ? ' on' : '';
+    if (on) out.push(`<path class="halo" stroke-width="13" d="M${X0} ${Y1}V${Y0}H${X1}V${Y1}"/>`);
+    out.push(`<rect class="pool" x="${X0}" y="${L}" width="${X1-X0}" height="${Y0-L}"/><path class="wet" stroke-width="2" d="M${X0} ${L}H${X1}"/><path class="wall${on}" stroke-width="2.5" d="M${X0} ${Y1}V${Y0}H${X1}V${Y1}${lid(n) ? 'Z' : ''}"/>`);
+    const mx = R.at[i].some(j => Math.abs(net.nodes[other(net.pipes[j], i)].x-n.x)<.3 && net.nodes[other(net.pipes[j], i)].y>n.y) ? X0+(X1-X0)*.22 : (X0+X1)/2; out.push(`<path class="wall" stroke-width="1.6" d="M${mx-6} ${L-11}H${mx+6}L${mx} ${L-2}Z"/>`);
+    if (lid(n)) out.push(`<text class="tag" text-anchor="middle" x="${(X0+X1)/2}" y="${Y1-7}">${n.tank.p>0 ? '+' : ''}${raw(n.tank.p)} kPa</text>`); });
+
+  /* 管子：先畫所有外壁，再畫所有液體，接頭才會連在一起 */
+  net.pipes.forEach((p, i) => { if (chosen(i)) out.push(line(point(p, 0), point(p, 1), 'halo', width(p)+16)); });
+  net.pipes.forEach((p, i) => out.push(line(point(p, 0), point(p, 1), chosen(i) ? 'wall on' : 'wall', width(p)+4)));
+  net.pipes.forEach((p, i) => out.push(line(point(p, 0), point(p, 1), R.Q[i] ? 'wet' : 'dry', width(p))));
+  net.pipes.forEach((p, i) => { if (!R.Q[i]) return; const [ax, ay] = point(p, 0), [bx, by] = point(p, 1), L = Math.hypot(bx-ax, by-ay), n = Math.max(1, Math.round(L/70)), a = Math.atan2(by-ay, bx-ax)*180/Math.PI + (R.Q[i]<0 ? 180 : 0);
+    for (let k=0; k<n; k++){ const s = (k+.5)/n; if ((p.on||[]).some(c => Math.abs(c.at-s)*L<22)) continue; const [x, y] = point(p, s), r = clamp(width(p)*.28, 2, 5); out.push(`<path class="flow" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${a.toFixed(1)})" d="M${-r} ${-r}L${r*.6} 0L${-r} ${r}"/>`); } });
+  net.nodes.forEach((n, i) => { if (!n.tank && (sel?.n===i || R.at[i].length!==2)) out.push(`<circle class="dev${sel?.n===i ? ' on' : ''}" cx="${sx(n.x)}" cy="${sy(n.y)}" r="${sel?.n===i ? 8 : 5}"/>`); });
+
+  /* 管徑和長度：放得下才寫，被泵或閥擋到就抬高 */
+  net.pipes.forEach((p, i) => { const [ax, ay] = point(p, 0), [bx, by] = point(p, 1), L = Math.hypot(bx-ax, by-ay), flat = Math.abs(by-ay)<Math.abs(bx-ax), size = inch(p.d) || `${raw(p.d)} mm`, off = width(p)/2;
+    const text = [p.len ? `${size}，長 ${raw(p.len)} m` : size, size].find(t => L > (flat ? 14+t.length*7 : 40)); if (!text) return;
+    if (flat){ const half = text.length*3.6, blocked = t => (p.on||[]).some(c => Math.abs(point(p, c.at)[0]-point(p, t)[0])<half+22*z), s = [.5, .24, .76].find(t => !blocked(t) && Math.min(t, 1-t)*L>half+6), [x, y] = point(p, s ?? .5); out.push(`<text class="tag" text-anchor="middle" x="${x}" y="${y-(s ? off : 17*z+4)-8}">${text}</text>`); }
+    else { let s = .5; for (const t of [.5, .28, .72]) if (!(p.on||[]).some(c => Math.abs(c.at-t)*L<30)){ s = t; break; } const [x, y] = point(p, s); out.push(`<text class="tag" x="${x+off+9}" y="${y+4}">${text}</text>`); } });
+
+  /* 泵和閥 */
+  net.pipes.forEach((p, i) => (p.on||[]).forEach((c, k) => { const [x, y] = point(p, c.at), [ax, ay] = point(p, 0), [bx, by] = point(p, 1), on = sel?.p===i && sel.k===k, tilt = Math.atan2(by-ay, bx-ax)*180/Math.PI, a = c.t==='pump' ? tilt+(c.dir<0 ? 180 : 0) : tilt>90.1 ? tilt-180 : tilt<-90.1 ? tilt+180 : tilt;   // 閥的手輪永遠朝上
+    if (on) out.push(`<circle class="halo" cx="${x}" cy="${y}" r="${21*z}" stroke-width="7"/>`);
+    out.push(`<g class="dev${on ? ' on' : ''}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${a.toFixed(1)}) scale(${z})">${c.t==='pump' ? PUMP(15) : VALVE(c)}</g>`); }));
+
+  /* 警告的位置、正在畫的管子 */
+  W.forEach(t => { if (!t.where) return; const [x, y] = t.where.n!==undefined ? [sx(net.nodes[t.where.n].x), sy(net.nodes[t.where.n].y)] : point(net.pipes[t.where.i], t.where.s);
+    out.push(`<g class="mark" transform="translate(${x+17} ${y-23})"><circle r="11"/><text text-anchor="middle" y="5.5">!</text></g>`); });
+  if (drag?.kind==='draw'){ const a = [sx(drag.from.x), sy(drag.from.y)], b = [sx(drag.to.x), sy(drag.to.y)], L = gap(drag.from, drag.to); out.push(`<circle class="spot" cx="${a[0]}" cy="${a[1]}" r="5"/>`);
+    if (L) out.push(line(a, b, 'ghost'), `<circle class="spot" cx="${b[0]}" cy="${b[1]}" r="6"/><text class="tag" text-anchor="middle" x="${(a[0]+b[0])/2}" y="${(a[1]+b[1])/2-14}">${num(L)} m</text>`); }
+  else if (hover) out.push(`<circle class="spot" cx="${sx(hover.x)}" cy="${sy(hover.y)}" r="5" opacity=".55"/>`);
+  ed.innerHTML = out.join('');
+  ed.setAttribute('aria-label', `側視圖：儲槽 ${net.nodes.filter(n => n.tank).length} 個、管子 ${net.pipes.length} 段、泵和閥 ${net.pipes.reduce((t, p) => t+(p.on||[]).length, 0)} 個`);
+  drawParts();
+}
+
+/* 給鍵盤和螢幕報讀用的清單：Tab 走訪，方向鍵移動，Delete 刪除 */
+function drawParts(){
+  const list = []; net.nodes.forEach((n, i) => { if (n.tank) list.push([{n:i}, `儲槽，液面高度 ${raw(n.y+n.tank.h)} 公尺`]); });
+  net.pipes.forEach((p, i) => { list.push([{p:i}, `${pipeName(p)}，長 ${num(lengthOf(net, p))} 公尺，流量 ${flowText(Math.abs(R.Q[i]))}`]); (p.on||[]).forEach((c, k) => list.push([{p:i, k}, c.t==='pump' ? '泵' : `閥，開度 ${Math.round(c.open*100)}%`])); });
+  const box = $('parts'), had = [...box.querySelectorAll('button')].indexOf(document.activeElement);
+  box.replaceChildren(...list.map(([s, text]) => { const li = document.createElement('li'), b = document.createElement('button'); b.textContent = text; b.onfocus = () => { if (JSON.stringify(sel)!==JSON.stringify(s)){ sel = s; refresh(true); } }; li.append(b); return li; }));
+  if (had>=0) box.querySelectorAll('button')[Math.min(had, list.length-1)]?.focus({preventScroll:true});
+}
+
+function pickAt(q, touch){       // 那個位置有什麼：先元件，再接頭和儲槽，最後管子
+  const r = (touch ? 24 : 17)/cam.s; let best = r*1.25, hit = null;
+  net.pipes.forEach((p, i) => (p.on||[]).forEach((c, k) => { const a = net.nodes[p.a], b = net.nodes[p.b], d = gap(q, {x:a.x+(b.x-a.x)*c.at, y:a.y+(b.y-a.y)*c.at}); if (d<best){ best = d; hit = {p:i, k}; } })); if (hit) return hit;
+  best = r; net.nodes.forEach((n, i) => { const d = gap(q, n); if (d<best && (n.tank || R.at[i].length!==2)){ best = d; hit = {n:i}; } }); if (hit) return hit;
+  best = r; net.pipes.forEach((p, i) => { const t = along(net, p, q); if (t.s>0 && t.s<1 && t.off<best){ best = t.off; hit = {p:i}; } }); if (hit) return hit;
+  const n = net.nodes.findIndex((m, i) => { if (!m.tank) return false; const t = tankBox(i); return q.x>t.x0-.1 && q.x<t.x1+.1 && q.y>t.y0-.1 && q.y<t.y1; }); return n>=0 ? {n} : null;
+}
+function snapTo(q, from){        // 對齊：先找接頭和儲槽，再找管子，都沒有就對齊格子
+  if (from){ const dx = Math.abs(q.x-from.x), dy = Math.abs(q.y-from.y); q = {...q}; if (dx>=dy && dy<.65) q.y = from.y; else if (dy>dx && dx<.65) q.x = from.x; }   // 幾乎水平或垂直就拉直
+  let best = Math.max(.42, 15/cam.s), hit = null; net.nodes.forEach(n => { const d = gap(n, q); if (d<best){ best = d; hit = n; } }); if (hit) return {x:hit.x, y:hit.y};
+  if (!from){ const n = net.nodes.findIndex((m, i) => { if (!m.tank) return false; const t = tankBox(i); return q.x>t.x0 && q.x<t.x1 && q.y>t.y0 && q.y<t.y1; }); if (n>=0) return {x:net.nodes[n].x, y:net.nodes[n].y}; }
+  const g = {x:Math.round(q.x), y:Math.round(q.y)}, p = net.pipes.find(p => { const t = along(net, p, q); return t.off<14/cam.s && t.s>0 && t.s<1; });
+  if (p){ const a = net.nodes[p.a], b = net.nodes[p.b], t = along(net, p, g), s = clamp(t.s, .05, .95); return {x:a.x+(b.x-a.x)*s, y:a.y+(b.y-a.y)*s}; }
+  return g;
+}
+const slide = (p, q) => { const L = drawn(net, p), m = Math.min(.4, .35/L); return clamp(along(net, p, q).s, m, 1-m); };   // 元件可以待的範圍，不貼著兩端
+
+function pumpWay(i, c){          // 泵的方向：放泵多半是要把液體送上去，先試逆著重力；推不動，或已經有別的泵，就順著流
+  const p = net.pipes[i], now = Math.sign(R.Q[i]), out = net.nodes[p.b].tank && !net.nodes[p.a].tank ? -1 : 1;
+  if (now && pumps(R).length) return now;
+  const works = dir => { const m = structuredClone(net); (m.pipes[i].on ||= []).push({...c, dir}); return dir*solve(m).Q[i]>0; };
+  return (now ? [-now, now] : [out, -out]).find(works) || now || out;
+}
+function addDevice(i, q, t){
+  const p = net.pipes[i], c = t==='pump' ? {t, at:slide(p, q), mode:'curve', Q:12/HOUR, H0:20, Qm:30/HOUR, eff:.65, npshr:3} : {t, at:slide(p, q), kind:'globe', open:1};
+  if (t==='pump') c.dir = pumpWay(i, c);
+  p.on = [...(p.on||[]), c]; sel = {p:i, k:p.on.length-1};
+}
+function erase(hit){
+  if (!hit) return; remember();
+  if (hit.k!==undefined) net.pipes[hit.p].on.splice(hit.k, 1); else if (hit.p!==undefined) net.pipes.splice(hit.p, 1);
+  else { net.nodes[hit.n].tank ? delete net.nodes[hit.n].tank : net.pipes = net.pipes.filter(p => p.a!==hit.n && p.b!==hit.n); }
+  tip = ''; reshape();
+}
+
+ed.addEventListener('pointerdown', e => {
+  if (e.button) return; e.preventDefault(); document.activeElement?.blur?.(); ed.setPointerCapture(e.pointerId); hover = null;
+  const q = at(e), hit = pickAt(q, e.pointerType==='touch');
+  if (tool==='erase') return erase(hit);
+  if (tool==='pipe'){ const from = snapTo(q); drag = {kind:'draw', from, to:from, hit}; return drawBoard(); }
+  if (tool==='tank'){ if (hit?.n!==undefined && net.nodes[hit.n].tank){ sel = hit; return refresh(true); } remember(); const p = snapTo(q); net.nodes[nodeAt(net, p)].tank = {h:2, p:0}; return reshape({node:p}); }
+  if (tool==='pump' || tool==='valve'){ if (hit?.p===undefined) return say('點在管子上，才能放' + (tool==='pump' ? '泵' : '閥') + '。');
+    const c = hit.k!==undefined && net.pipes[hit.p].on[hit.k];
+    if (c && c.t===tool){ if (c.t==='pump'){ remember(); c.dir *= -1; } sel = hit; return refresh(true); }   // 再點一次泵，換方向
+    remember(); addDevice(hit.p, q, tool); return refresh(true); }
+  sel = hit; drag = hit && (hit.n!==undefined || hit.k!==undefined) ? {kind:'move', hit, start:[e.clientX, e.clientY], live:false, was:snap()} : null; refresh(true);
+});
+ed.addEventListener('pointermove', e => {
+  const q = at(e);
+  if (!drag){ if (e.pointerType!=='mouse') return; const h = tool==='pipe' || tool==='tank' ? snapTo(q) : null; if (h?.x!==hover?.x || h?.y!==hover?.y){ hover = h; drawBoard(); } ed.style.cursor = tool==='pick' ? (pickAt(q) ? 'pointer' : 'default') : ''; return; }
+  if (drag.kind==='draw'){ drag.to = gap(q, drag.from)<.4 ? drag.from : snapTo(q, drag.from); return drawBoard(); }
+  if (!drag.live && Math.hypot(e.clientX-drag.start[0], e.clientY-drag.start[1])<6) return;
+  if (!drag.live){ drag.live = true; past.push(drag.was); next = []; picks = []; }
+  const h = drag.hit; if (h.k!==undefined) net.pipes[h.p].on[h.k].at = slide(net.pipes[h.p], q);
+  else { const g = {x:Math.round(q.x), y:Math.round(q.y)}, busy = net.nodes.some((n, i) => i!==h.n && gap(n, g)<TOUCH && (n.tank && net.nodes[h.n].tank || net.pipes.some(p => (p.a===h.n || p.b===h.n) && other(p, h.n)===i))); if (busy || gap(g, net.nodes[h.n])<TOUCH) return; Object.assign(net.nodes[h.n], g); }   // 不能疊在另一個儲槽或自己的另一端上
+  refresh();
+});
+function release(){
+  const d = drag; drag = null; if (!d) return;
+  if (d.kind==='move'){ if (d.live) d.hit.n!==undefined ? reshape({node:{...net.nodes[d.hit.n]}}) : refresh(true); return; }
+  if (!gap(d.from, d.to)){ sel = d.hit; if (!d.hit) say(TOOLS.pipe[1]); return refresh(true); }
+  remember(); net.pipes.push({a:nodeAt(net, d.from), b:nodeAt(net, d.to), d:bore, len:null, on:[]}); tip = ''; reshape({pipe:{x:(d.from.x+d.to.x*3)/4, y:(d.from.y+d.to.y*3)/4}});
+}
+ed.addEventListener('pointerup', release);
+ed.addEventListener('pointercancel', () => { drag = null; drawBoard(); });
+ed.addEventListener('pointerleave', () => { if (hover){ hover = null; drawBoard(); } });
+
+addEventListener('keydown', e => {
+  if (/INPUT|SELECT/.test(e.target.tagName) && e.target.type!=='range') return;
+  const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+  if (mod && key==='z'){ e.preventDefault(); e.shiftKey ? restore(next, past) : restore(past, next); }
+  else if (mod && key==='y'){ e.preventDefault(); restore(next, past); }
+  else if (e.target.type==='range') return;
+  else if ((key==='delete' || key==='backspace') && sel){ e.preventDefault(); erase(sel); }
+  else if (key==='escape' && sel){ sel = null; refresh(true); }
+  else if (key.startsWith('arrow') && sel && !e.target.closest('[role=toolbar],[role=tablist],#panel')){ const [dx, dy] = {arrowleft:[-1, 0], arrowright:[1, 0], arrowup:[0, 1], arrowdown:[0, -1]}[key];
+    if (sel.k!==undefined){ e.preventDefault(); remember(); const p = net.pipes[sel.p], c = dev(), a = net.nodes[p.a], b = net.nodes[p.b], L = drawn(net, p); c.at = clamp(c.at + (dx*(b.x-a.x)+dy*(b.y-a.y))/L/L*.5, .06, .94); refresh(); }
+    else if (sel.n!==undefined){ e.preventDefault(); const N = net.nodes[sel.n], g = {x:N.x+dx, y:N.y+dy}; if (net.nodes.some(n => gap(n, g)<TOUCH)) return; remember(); Object.assign(N, g); reshape({node:g}); } }
+});
+
+/* ========== 4. 設定欄 ========== */
+const lin = (min, max, step) => ({min, max, step, to:v => v, from:v => v});
+const log = (min, max) => ({min:0, max:1000, step:1, to:t => +(min*(max/min)**(t/1000)).toPrecision(3), from:v => 1000*Math.log(v/min)/Math.log(max/min)});   // 範圍差很多倍的用對數拉桿
+const byIndex = list => ({min:0, max:list.length-1, step:1, to:i => list[i], from:v => list.reduce((b, x, i) => Math.abs(x-v)<Math.abs(list[b]-v) ? i : b, 0)});
+const custom = (k, v) => { const f = props(net.fluid); net.fluid = {k:'custom', rho:+f.rho.toPrecision(4), mu:+f.mu.toPrecision(4), pv:+f.pv.toPrecision(4), [k]:v}; };
+
+function fields(){               // 依選到的東西，列出能調的數值。[名稱, 單位, 拉桿, 讀, 寫, 最小可輸入值]
+  const c = dev();
+  if (c?.t==='valve') return ['閥', [
+    {seg:[['globe', '球形閥'], ['gate', '閘閥']], get:() => c.kind, set:v => { c.kind = v; }, label:'種類'},
+    ['開度', '%', lin(0, 100, 1), () => c.open*100, v => { c.open = clamp(v/100, 0, 1); }, 0]]];
+  if (c?.t==='pump') return ['泵', [
+    {seg:[['curve', '給泵，求流量'], ['flow', '給流量，求揚程']], get:() => c.mode, set:v => { if (v==='flow') c.Q = Math.max(1e-5, +Math.abs(R.Q[sel.p]).toPrecision(3)) || c.Q; c.mode = v; }, label:'算法'},
+    ...(c.mode==='flow' ? [['流量', 'm³/h', log(.1, 300), () => c.Q*HOUR, v => { c.Q = v/HOUR; }, 1e-4]] : [
+      ['關閉揚程', 'm', log(1, 100), () => c.H0, v => { c.H0 = v; }, .1], ['最大流量', 'm³/h', log(1, 300), () => c.Qm*HOUR, v => { c.Qm = v/HOUR; }, .01]]),
+    ['效率', '%', lin(10, 90, 1), () => c.eff*100, v => { c.eff = clamp(v/100, .01, 1); }, 1],
+    ['需要 NPSH', 'm', lin(.5, 10, .1), () => c.npshr, v => { c.npshr = v; }, 0]]];
+  if (sel?.p!==undefined){ const p = net.pipes[sel.p]; return [pipeName(p), [
+    ['內徑', 'mm', byIndex(SIZES.map(s => s[1])), () => p.d, v => { p.d = v; bore = v; $('what').textContent = pipeName(p); }, .5],
+    ['實際長度', 'm', log(1, 500), () => lengthOf(net, p), v => { p.len = Math.abs(v-drawn(net, p))<.005 ? null : v; }, .01]]]; }
+  if (sel?.n!==undefined && net.nodes[sel.n].tank){ const t = net.nodes[sel.n].tank; return ['儲槽', [
+    ['液深', 'm', lin(.1, 20, .1), () => t.h, v => { t.h = v; }, .01], ['槽內加壓', 'kPa', lin(-90, 500, 5), () => t.p, v => { t.p = clamp(v, -101, 1e5); }, -101]]]; }
+  if (sel?.n!==undefined) return [R.at[sel.n].length===1 ? '開口' : '接頭', []];
+  if (tool==='pipe') return ['接下來畫的管', [['內徑', 'mm', byIndex(SIZES.map(s => s[1])), () => bore, v => { bore = v; }, .5]]];
+  const f = net.fluid, now = k => props(net.fluid)[k], wall = WALLS.findIndex(w => w[1]===net.eps);
+  return ['液體和管材', [
+    {pick:Object.entries(FLUIDS).map(([k, v]) => [k, v.name + (['water', 'custom'].includes(k) ? '' : ' 20 °C')]), get:() => f.k, set:v => { if (v==='custom') custom(); else net.fluid = v==='water' ? {k:v, t:20} : {k:v}; }, label:'液體'},
+    ...(f.k==='water' ? [['溫度', '°C', lin(0, 95, 1), () => f.t, v => { f.t = clamp(v, 0, 100); }, 0]] : [['密度', 'kg/m³', log(500, 2000), () => now('rho'), v => custom('rho', v), 1], ['黏度', 'mPa·s', log(.1, 10000), () => now('mu')*1000, v => custom('mu', v/1000), 1e-3], ['蒸氣壓', 'kPa', lin(0, 101, 1), () => now('pv')/1000, v => custom('pv', v*1000), 0]]),
+    {pick:[...WALLS.map((w, i) => [i, w[0]]), ...(wall<0 ? [[-1, '自訂']] : [])], get:() => wall, set:v => { if (v>=0) net.eps = WALLS[v][1]; }, label:'管材'},
+    ['粗糙度', 'mm', lin(0, .5, .001), () => net.eps, v => { net.eps = v; }, 0]]];
+}
+function drawInspector(){
+  const [title, rows] = fields(), box = $('rows'); $('what').textContent = title;
+  const tidyNum = v => String(+(+v).toPrecision(4)), changed = () => { if (!changed.open){ remember(); changed.open = true; } };   // 一次拖拉只記一步復原
+  box.replaceChildren(...rows.map((r, i) => {
+    const row = document.createElement('div'), label = document.createElement('label'); row.className = 'row'; label.textContent = r.label || r[0]; row.append(label);
+    if (r.seg){ const seg = document.createElement('div'); seg.className = 'seg'; seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', r.label);
+      r.seg.forEach(([v, t]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.setAttribute('aria-pressed', r.get()===v); b.onclick = () => { if (r.get()===v) return; remember(); r.set(v); refresh(true); }; seg.append(b); }); row.append(seg); return row; }
+    const id = `f${i}`; label.htmlFor = id;
+    if (r.pick){ const s = document.createElement('select'); s.id = id; r.pick.forEach(([v, t]) => s.add(new Option(t, v))); s.value = r.get(); s.onchange = () => { remember(); r.set(isNaN(s.value) ? s.value : +s.value); refresh(true); }; row.append(s); return row; }
+    const [name, unit, bar, get, set, least] = r, range = document.createElement('input'), box = document.createElement('input'), u = document.createElement('span');
+    Object.assign(range, {type:'range', min:bar.min, max:bar.max, step:bar.step, value:bar.from(get())}); range.setAttribute('aria-label', name);
+    Object.assign(box, {type:'number', id, step:'any', min:least, inputMode:'decimal', value:tidyNum(get())}); u.textContent = unit;
+    const was = net.fluid.k; range.oninput = () => { changed(); const v = bar.to(+range.value); set(v); box.value = tidyNum(get()); refresh(); };
+    box.oninput = () => { const v = parseFloat(box.value); if (!(v>=least)) return; changed(); set(v); range.value = bar.from(get()); refresh(); };
+    range.onchange = box.onchange = () => { changed.open = false; if (!(parseFloat(box.value)>=least)) box.value = tidyNum(get()); if (net.fluid.k!==was) refresh(true); };   // 拖的途中不重畫欄位，不然會斷掉
+    row.append(range, box, u); return row; }));
+}
+function drawLocal(){            // 選到的這一個，現在的狀況
+  const c = dev(); let t = '';
+  if (c?.t==='pump'){ const u = pumps(R).find(u => u.i===sel.p && u.k===sel.k); t = !u.Q ? '沒有流量' : u.H>0 ? `揚程 ${num(u.H)} m，軸功率 ${power(u.power)}，可用 NPSH ${num(u.npsh)} m` : '沒有出力，液體自己流得更快'; }
+  else if (c?.t==='valve'){ const v = R.parts[sel.p].find(t => (t.kind==='valve' || t.kind==='block') && t.at===c.at); t = c.open<=0 ? '關閉' : `K = ${num(v.k)}，水頭損失 ${num(Math.abs(v.h))} m`; }
+  else if (sel?.p!==undefined){ const i = R.info[sel.p], h = Math.abs(R.parts[sel.p].find(t => t.kind==='pipe').h); t = i.Q ? `${flowText(Math.abs(i.Q))}，流速 ${num(i.v)} m/s，Re ${num(i.Re)} ${regime(i.Re)}，摩擦 ${num(h)} m` : '沒有流動'; }
+  else if (sel?.n!==undefined){ const n = net.nodes[sel.n], q = R.at[sel.n].reduce((t, j) => t+(net.pipes[j].a===sel.n ? R.Q[j] : -R.Q[j]), 0); t = n.tank ? `液面高度 ${raw(n.y+n.tank.h)} m，${q>0 ? '流出' : q<0 ? '流入' : '沒有流動'}${q ? ' '+flowText(Math.abs(q)) : ''}` : `高度 ${raw(n.y)} m` + (R.at[sel.n].length===1 ? '，液體從這裡直接流到大氣' : ''); }
+  else if (tool!=='pipe'){ const f = props(net.fluid); if (net.fluid.k==='water') t = `密度 ${num(f.rho, 4)} kg/m³，黏度 ${num(f.mu*1000)} mPa·s，蒸氣壓 ${num(f.pv/1000)} kPa`; }
+  $('local').textContent = t;
+}
+
+/* ========== 5. 3D：玻璃管、水柱、流動的氣泡 ========== */
+const view = (() => {
+  const FOV = 30, FAT = 6, opt = {tubes:true, label:true, run:!calm.matches};   // FAT：管徑放大 6 倍，不然細到看不見
+  const box = $('box'), gl = $('gl'), ov = $('ov'), g = ov.getContext('2d'), cam3 = {yaw:-.38, pitch:.17, x:0, y:0, z:0, dist:24}, V = (x, y, z=0) => new THREE.Vector3(x, y, z);
+  let W3 = 1, H3 = 1, ratio = 1, G3, scene, camera, still, lively, shape = '', auto = true, goal = null, inside = -1, insideAt = .5, last = 0, speed = 1, floor = -1;
+  let paths = [], glass = [], cols = [], jets = [], wheels = [], rotors = [], bits = null, dots = [], phase = [], queued = false;
+  try {
+    G3 = new THREE.WebGLRenderer({canvas:gl, antialias:true, alpha:true}); G3.setClearColor(0, 0);
+    scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(FOV, 1, .1, 900); still = new THREE.Group(); lively = new THREE.Group();
+    const sun = new THREE.DirectionalLight(0xffffff, .75); sun.position.set(-5, 9, 8); scene.add(still, lively, sun, new THREE.HemisphereLight(0xe8f6ff, 0x24505e, .8));
+  } catch (e) { console.error(e); G3 = null; $('fail').style.display = 'grid'; }
+  const ink = name => { const s = document.createElement('i'); s.style.color = `var(${name})`; $('stage').append(s); const c = getComputedStyle(s).color; s.remove(); return c; };   // 把 CSS 變數換成實際顏色
+
+  /* 玻璃：邊緣亮、中間透。先只寫深度再上色，接頭重疊的地方才不會看到裡面的面 */
+  const VERT = 'varying vec3 n,v;void main(){vec4 m=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);v=normalize(-m.xyz);gl_Position=projectionMatrix*m;}';
+  const FRAG = 'uniform vec3 tint;uniform float base,rim;varying vec3 n,v;void main(){float e=pow(1.-abs(dot(normalize(n),normalize(v))),2.4);float s=pow(max(dot(reflect(-normalize(vec3(-.45,.8,.55)),normalize(n)),normalize(v)),0.),36.);gl_FragColor=vec4(mix(tint,vec3(1.),e*.7)+s*.8,clamp(base+e*rim+s*.7,0.,1.));}';
+  const lens = (color, base=.3, rim=.65, o={}) => new THREE.ShaderMaterial({vertexShader:VERT, fragmentShader:FRAG, transparent:true, uniforms:{tint:{value:new THREE.Color(color)}, base:{value:base}, rim:{value:rim}}, ...o});
+  const mask = window.THREE && new THREE.MeshBasicMaterial({colorWrite:false, transparent:true});
+  const metal = (c, s=60) => new THREE.MeshPhongMaterial({color:c, shininess:s, specular:0x8899a0});
+  const STEEL = window.THREE && metal(0xb7c4ca), DARK = window.THREE && metal(0x53656d, 30), BRASS = window.THREE && metal(0xcbb58a);
+  const put = (group, geo, mat, x=0, y=0, z=0, order=0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.renderOrder = order; group.add(m); return m; };
+  const wipe = group => { while (group.children.length){ const m = group.children[0]; group.remove(m); m.traverse(o => { o.geometry?.dispose(); }); } };
+  const fatR = d => FAT*d/2000;
+
+  /* 管子的中心線。彎頭切成兩半，分給兩邊的管子，流動才會一路轉過去 */
+  function half(n, i, u){
+    const C = net.nodes[n], near = R.at[n]; if (C.tank || near.length!==2) return null;
+    const q = net.pipes[near[0]===i ? near[1] : near[0]], M = net.nodes[other(q, n)], lq = gap(M, C), v = {x:(M.x-C.x)/lq, y:(M.y-C.y)/lq}, beta = Math.acos(clamp(u.x*v.x+u.y*v.y, -1, 1)); if (beta>3.1 || beta<.2) return null;
+    const t = Math.min(1.7*fatR(Math.max(net.pipes[i].d, q.d))/Math.tan(beta/2)+.12, .42*drawn(net, net.pipes[i]), .42*lq), r = t*Math.tan(beta/2), wx = u.x+v.x, wy = u.y+v.y, wl = Math.hypot(wx, wy);
+    const O = {x:C.x+wx/wl*r/Math.sin(beta/2), y:C.y+wy/wl*r/Math.sin(beta/2)}, rx = -wx/wl*r, ry = -wy/wl*r, sg = Math.sign(rx*(C.y+u.y*t-O.y) - ry*(C.x+u.x*t-O.x)), end = (Math.PI-beta)/2;
+    return Array.from({length:7}, (_, k) => { const a = sg*end*k/6, c = Math.cos(a), s = Math.sin(a), x = rx*c-ry*s, y = rx*s+ry*c; return {x:O.x+x, y:O.y+y, tx:-y/r*sg, ty:x/r*sg}; });
+  }
+  function trace(i){
+    const p = net.pipes[i], A = net.nodes[p.a], B = net.nodes[p.b], L = gap(A, B), u = {x:(B.x-A.x)/L, y:(B.y-A.y)/L}, r = fatR(p.d);
+    const a = half(p.a, i, u) || [{x:A.x, y:A.y, tx:u.x, ty:u.y}], b = (half(p.b, i, {x:-u.x, y:-u.y}) || [{x:B.x, y:B.y, tx:-u.x, ty:-u.y}]).reverse().map(q => ({...q, tx:-q.tx, ty:-q.ty}));
+    const P = a[a.length-1], Q = b[0], mid = [.35, .5, .65].map(k => ({x:P.x+(Q.x-P.x)*k, y:P.y+(Q.y-P.y)*k, tx:u.x, ty:u.y})), near = gap(P, Q)>1.2 ? [[P, .4], [Q, -.4]].map(([q, k]) => ({x:q.x+u.x*k, y:q.y+u.y*k, tx:u.x, ty:u.y})) : [];
+    const pts = [...a, ...near.slice(0, 1), ...mid, ...near.slice(1), ...b]; let l = 0; pts.forEach((q, k) => { if (k) l += gap(q, pts[k-1]); q.l = l; });
+    const slim = n => { const near = R.at[n]; if (net.nodes[n].tank || near.length!==2) return r; return Math.min(r, fatR(net.pipes[near[0]===i ? near[1] : near[0]].d)); }, ra = slim(p.a), rb = slim(p.b), ease = t => { t = clamp(t, 0, 1); return t*t*(3-2*t); };
+    return {pts, len:l, r:k => Math.min(ra+(r-ra)*ease(k/.4), rb+(r-rb)*ease((l-k)/.4))};   // 接到比較細的管子時，末端 0.4 m 漸縮
+  }
+  function spot(path, l){ const q = path.pts; let k = 1; while (k<q.length-1 && q[k].l<l) k++; const a = q[k-1], b = q[k], t = clamp((l-a.l)/(b.l-a.l||1), 0, 1); return [a.x+(b.x-a.x)*t, a.y+(b.y-a.y)*t, a.tx+(b.tx-a.tx)*t, a.ty+(b.ty-a.ty)*t]; }
+  function sweep(path, sides=20){  // 沿中心線掃出一根管子
+    const pos = [], nor = [], idx = []; path.pts.forEach((q, k) => { const r = path.r(q.l); for (let j=0; j<=sides; j++){ const a = j/sides*2*Math.PI, c = Math.cos(a), s = Math.sin(a), nx = -q.ty*c, ny = q.tx*c; pos.push(q.x+nx*r, q.y+ny*r, s*r); nor.push(nx, ny, s); if (k && j<sides){ const m = k*(sides+1)+j, o = m-sides-1; idx.push(o, m, o+1, m, m+1, o+1); } } });
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setIndex(idx); return geo;
+  }
+
+  function build(){                // 形狀改變時才重做
+    wipe(still); glass = []; cols = []; wheels = []; rotors = []; dots = []; paths = net.pipes.map((_, i) => trace(i));
+    const lows = net.nodes.map((n, i) => n.tank ? tankBox(i).y0 : n.y); floor = Math.min(0, ...lows, 0)-1.1; if (!net.nodes.length) floor = -1.1;
+    const cx = net.nodes.length ? net.nodes.reduce((t, n) => t+n.x, 0)/net.nodes.length : 6;
+    put(still, new THREE.PlaneGeometry(90, 90), new THREE.ShaderMaterial({transparent:true, depthWrite:false, extensions:{derivatives:true}, vertexShader:'varying vec2 p;void main(){p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader:'varying vec2 p;void main(){vec2 d=abs(fract(p-.5)-.5)/fwidth(p);float a=1.-min(min(d.x,d.y),1.);gl_FragColor=vec4(.75,.92,1.,a*.2*exp(-dot(p,p)*.006));}'}), Math.round(cx), floor, 0, -5).rotation.x = -Math.PI/2;
+    paths.forEach((path, i) => { const geo = sweep(path), m = lens('#fff'); put(still, geo, mask, 0, 0, 0, 10); put(still, geo, m, 0, 0, 0, 11); glass.push(m); });
+    const ring = (x, y, a, r, t=.09, mat=STEEL) => { const m = put(still, new THREE.CylinderGeometry(r, r, t, 28), mat, x, y); m.rotation.z = a-Math.PI/2; return m; };   // 法蘭
+    const dirOf = (p, n) => { const C = net.nodes[n], M = net.nodes[other(p, n)]; return Math.atan2(M.y-C.y, M.x-C.x); };
+    net.nodes.forEach((n, i) => {
+      const near = R.at[i].map(j => net.pipes[j]), big = Math.max(0, ...near.map(p => fatR(p.d)));
+      if (near.length>2){ const geo = new THREE.SphereGeometry(big*1.02, 24, 18), m = lens('#fff'); m.hub = near.map(p => net.pipes.indexOf(p)); put(still, geo, mask, n.x, n.y, 0, 10); put(still, geo, m, n.x, n.y, 0, 11); glass.push(m); }
+      if (!n.tank){ if (near.length===1){ const a = dirOf(near[0], i); ring(n.x+Math.cos(a)*.05, n.y+Math.sin(a)*.05, a, big*1.22, .1); } return; }
+      const t = tankBox(i), w = t.x1-t.x0, h = t.y1-t.y0, x = (t.x0+t.x1)/2;
+      const shell = new THREE.BoxGeometry(w, h, 2); put(still, shell, lens('#cfeaf5', .05, .3, {depthWrite:false}), x, t.y0+h/2, 0, 13); const edge = new THREE.LineSegments(new THREE.EdgesGeometry(shell), new THREE.LineBasicMaterial({color:0xffffff, transparent:true, opacity:.42})); edge.position.set(x, t.y0+h/2, 0); edge.renderOrder = 14; still.add(edge);
+      const lh = Math.max(.01, t.level-t.y0-.03), pool = lens('#fff', .3, .35, {depthWrite:false}); pool.pool = true; put(still, new THREE.BoxGeometry(w-.06, lh, 1.94), pool, x, t.y0+.03+lh/2, 0, 12); glass.push(pool);
+      if (t.y0-floor>.5) for (const px of [-1, 1]) for (const pz of [-1, 1]) put(still, new THREE.CylinderGeometry(.035, .035, t.y0-floor, 8), DARK, x+px*(w/2-.08), (t.y0+floor)/2, pz*.92);   // 高架槽的腳
+      near.forEach(p => { const a = dirOf(p, i); ring(n.x+Math.cos(a)*.06, n.y+Math.sin(a)*.06, a, fatR(p.d)*1.3, .1); });
+    });
+    net.pipes.forEach((p, i) => { const path = paths[i], r = fatR(p.d), L = drawn(net, p), at3 = s => { const a = net.nodes[p.a], b = net.nodes[p.b]; return [a.x+(b.x-a.x)*s, a.y+(b.y-a.y)*s, Math.atan2(b.y-a.y, b.x-a.x)]; };
+      (p.on||[]).forEach((c, k) => { const [x, y, a] = at3(c.at), o = new THREE.Group(); o.position.set(x, y, 0); o.rotation.z = c.t==='pump' ? a+(c.dir<0 ? Math.PI : 0) : Math.cos(a)<-.01 ? a+Math.PI : a; still.add(o);
+        const cyl = (r1, r2, h, mat, px, py, pz, ax) => { const m = put(o, new THREE.CylinderGeometry(r1, r2, h, 30), mat, px, py, pz); if (ax==='x') m.rotation.z = Math.PI/2; if (ax==='z') m.rotation.x = Math.PI/2; return m; };
+        if (c.t==='pump'){ const q = Math.max(.42, r*2.1);   // 泵殼開一面玻璃，看得到葉輪在轉
+          cyl(q, q, q*.9, STEEL, 0, 0, -q*.1, 'z'); cyl(q*.55, q*.55, q*1.7, DARK, 0, 0, -q*1.35, 'z'); cyl(q*.82, q*.82, .04, DARK, 0, 0, q*.36, 'z'); for (const s of [-1, 1]) cyl(r*1.35, r*1.35, .09, STEEL, s*q*1.08, 0, 0, 'x'), cyl(r*1.05, r*1.05, q*.5, STEEL, s*q*.85, 0, 0, 'x');
+          const fan = new THREE.Group(); fan.position.z = q*.42; o.add(fan); for (let j=0; j<6; j++){ const b = new THREE.Mesh(new THREE.BoxGeometry(q*.6, q*.11, q*.1), BRASS), t = j*Math.PI/3; b.position.set(Math.cos(t)*q*.42, Math.sin(t)*q*.42, 0); b.rotation.z = t+.6; fan.add(b); } const cap = new THREE.Mesh(new THREE.CylinderGeometry(q*.14, q*.14, q*.16, 18), STEEL); cap.rotation.x = Math.PI/2; fan.add(cap); rotors.push(fan);
+          const feet = Math.max(.1, y-q-floor); if (Math.abs(Math.sin(a))<.3){ const f = put(still, new THREE.BoxGeometry(q*1.3, feet, q*1.6), DARK, x, floor+feet/2, -q*.7); f.scale.x = .55; } }
+        else { const q = Math.max(.2, r*1.45), up = new THREE.Group(); for (const s of [-1, 1]) cyl(s>0 ? r*.75 : q, s>0 ? q : r*.75, q*1.15, STEEL, s*q*.55, 0, 0, 'x'), cyl(r*1.3, r*1.3, .08, STEEL, s*q*1.2, 0, 0, 'x'); cyl(q*.32, q*.42, q*1.1, STEEL, 0, q*.8, 0); o.add(up);
+          const stem = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, q*1.3, 10), DARK); stem.position.y = q*1.5; const wheel = new THREE.Mesh(new THREE.TorusGeometry(q*.75, .045, 10, 30), BRASS); wheel.rotation.x = Math.PI/2; wheel.position.y = q*2.1; const bar = new THREE.Mesh(new THREE.BoxGeometry(q*1.5, .05, .05), BRASS); bar.position.y = q*2.1; up.add(stem, wheel, bar); wheels.push({up, c, lift:q*.55}); } });
+      /* 玻璃測壓管：水平或斜的管子上，每 1.7 m 左右插一根；泵和閥的前後各自分開算，兩側都看得到 */
+      const stops = [[0, .35], ...(p.on||[]).map(c => [c.at, c.t==='pump' ? .8 : .55]).sort((a, b) => a[0]-b[0]), [1, .35]], add = s => { const [x, y] = at3(s);
+        const water = put(still, new THREE.CylinderGeometry(.052, .052, 1, 14), new THREE.MeshPhongMaterial({color:0xffffff, shininess:90}), x, y, 0, 1), tube = put(still, new THREE.CylinderGeometry(.095, .095, 1, 18, 1, true), lens('#dff4ff', .07, .6, {depthWrite:false, side:THREE.DoubleSide}), x, y, 0, 15); cols.push({i, s, x, y, r, water, tube}); };
+      if (Math.abs(Math.sin(at3(0)[2]))<.6) for (let k=1; k<stops.length; k++){ const from = stops[k-1][0]*L+stops[k-1][1], room = stops[k][0]*L-stops[k][1]-from; if (room<0) continue; const n = Math.max(1, Math.round(room/1.7)); for (let j=0; j<n; j++) add((from+room*(j+.5)/n)/L); }
+    });
+    seed(); const geo = new THREE.BufferGeometry(), N = 24000; geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N*3), 3)); geo.setAttribute('look', new THREE.BufferAttribute(new Float32Array(N*2), 2));
+    bits = new THREE.Points(geo, new THREE.ShaderMaterial({transparent:true, depthWrite:false, uniforms:{k:{value:1}, c:{value:new THREE.Color('#fff')}}, vertexShader:'attribute vec2 look;uniform float k;varying float o;void main(){vec4 m=modelViewMatrix*vec4(position,1.);float z=look.x*k/-m.z;o=look.y*clamp(z*.3,.3,1.);gl_PointSize=max(1.7,z);gl_Position=projectionMatrix*m;}',
+      fragmentShader:'uniform vec3 c;varying float o;void main(){float d=length(gl_PointCoord-.5);if(d>.5)discard;gl_FragColor=vec4(c,o*smoothstep(.5,.32,d));}'})); bits.frustumCulled = false; bits.renderOrder = 5; still.add(bits);
+    phase = net.pipes.map((_, i) => phase[i]||0);
+  }
+
+  /* 氣泡：像流體實驗室的氫氣泡法，隔一段放出一整圈，一起往前走，看得出誰快誰慢。靠近看的那根管子放密一點 */
+  function seed(){
+    dots = []; paths.forEach((path, i) => { const near = i===inside, r = fatR(net.pipes[i].d), wires = clamp(Math.round(path.len/(near ? r*2.2 : 1.05)), 1, 90), rings = near ? [[0, 1], [.18, 6], [.36, 11], [.54, 16], [.7, 21], [.84, 25], [.95, 28]] : [[0, 1], [.4, 6], [.75, 10], [.94, 13]];
+      for (let k=0; k<wires; k++) for (const [f, m] of rings) for (let j=0; j<m; j++) dots.push({i, from:k/wires*path.len, step:path.len/wires, f, a:(j+k*.37)/m*2*Math.PI, set:k%2/2, w:Math.random()*6.28, size:near ? .085 : .17}); });
+  }
+  const laminar = Re => 1-clamp((Re-2100)/1900, 0, 1), profile = (Re, f) => { const m = laminar(Re); return m*2*(1-f*f) + (1-m)*(1-f)**(1/7)/.817; };   // 流速是平均的幾倍：層流是拋物線，紊流用 1/7 次方分布
+  function pace(){                 // 太慢就快轉、太快就慢放，畫面才看得清楚；靠近看時依管子粗細放慢
+    const v = R.Q[inside] ? R.info[inside].v : Math.max(0, ...R.info.map(i => i.v)), want = R.Q[inside] ? fatR(net.pipes[inside].d)*1.6 : .75; speed = v ? [.01, .02, .05, .1, .2, .5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(k => v*k>=want) || 1000 : 1;
+  }
+  function update(){               // 解改變時：水柱高度、顏色、速度、噴流
+    if (!G3) return; const now = JSON.stringify([net.nodes.map(n => [n.x, n.y, n.tank?.h]), net.pipes.map(p => [p.a, p.b, p.d, (p.on||[]).map(c => [c.t, c.at, c.dir])])]); if (now!==shape){ shape = now; if (net.pipes.length!==paths.length && inside>=0){ inside = -1; auto = true; } build(); }
+    const tone = new THREE.Color(ink('--fluid')), hot = new THREE.Color(ink('--alert')), boil = W.filter(w => w.id==='boil').map(w => w.where.i);
+    glass.forEach((m, i) => { const wet = m.pool || (m.hub || [i]).some(j => R.Q[j] || !dryPipe(j)); m.uniforms.tint.value.copy(boil.includes(i) && !m.hub && !m.pool ? hot : wet ? tone : new THREE.Color('#9fb6be')); if (!m.pool) m.uniforms.base.value = wet ? .34 : .08; });
+    const top = ceiling(); cols.forEach(c => { const s = R.state(c.i, c.s), open = R.Q[c.i] || !dryPipe(c.i), h = clamp(s.level, floor+.2, top)-c.y, up = h>=0; c.level = s.level; c.end = c.y+h; c.on = opt.tubes && open && isFinite(h); c.water.visible = c.tube.visible = c.on; if (!c.on) return;
+      const from = c.y+(up ? 1 : -1)*c.r*.9, to = up ? Math.max(c.end, from+.02) : Math.min(c.end, from-.02), cap = up ? to+(s.level>top ? 0 : .55) : to; c.water.scale.y = Math.abs(to-from); c.water.position.y = (to+from)/2; c.water.material.color.copy(up ? tone : hot).lerp(new THREE.Color('#fff'), up ? .38 : .1); c.tube.scale.y = Math.abs(cap-from); c.tube.position.y = (cap+from)/2; });
+    wheels.forEach(({up, c, lift}) => { up.position.y = lift*c.open; });
+    pace();
+    wipe(lively); jets = []; net.nodes.forEach((n, i) => { if (n.tank || R.at[i].length!==1) return; const j = R.at[i][0], q = net.pipes[j].b===i ? R.Q[j] : -R.Q[j]; if (q<=0) return;
+      const m = net.nodes[other(net.pipes[j], i)], d = gap(m, n), v = R.info[j].v, vx = (n.x-m.x)/d*v, vy = (n.y-m.y)/d*v, T = (vy+Math.sqrt(vy*vy+2*G*(n.y-floor)))/G, r0 = fatR(net.pipes[j].d)*.92, pts = [];
+      for (let k=0; k<=22; k++){ const t = T*k/22, wy = vy-G*t, w = Math.hypot(vx, wy)||1; pts.push({x:n.x+vx*t, y:n.y+vy*t-G*t*t/2, tx:vx/w, ty:wy/w, l:k, r:Math.max(r0*.45, r0*Math.sqrt(Math.min(1, Math.max(v, .3)/w)))}); }
+      const geo = sweep({pts, r:l => pts[l].r}, 16), mat = lens(tone, .5, .4); put(lively, geo, mask, 0, 0, 0, 10); put(lively, geo, mat, 0, 0, 0, 11); const pool = put(lively, new THREE.CircleGeometry(r0*3.2, 36), new THREE.MeshBasicMaterial({color:tone, transparent:true, opacity:.4, depthWrite:false}), pts[22].x, floor+.01, 0, 2); pool.rotation.x = -Math.PI/2; jets.push({n, vx, vy, T, r0}); });
+    ask();
+  }
+  const dryPipe = i => { const p = net.pipes[i], a = net.nodes[p.a], b = net.nodes[p.b]; return !R.Q[i] && R.state(i, .5).level < (a.y+b.y)/2-.02; };   // 沒有流動，而且液面到不了這麼高：管子是空的
+  const ceiling = () => { if (!net.nodes.length) return 8; const b = extent(); return b.y1 + Math.max(5, (b.y1-b.y0)*.9); };   // 水柱太高就截斷，改用文字標出
+
+  /* 鏡頭 */
+  function frame(){ if (!net?.nodes.length) return {x:7, y:3, z:0, dist:26}; const b = extent(), top = Math.max(b.y1, ...cols.filter(c => c.on).map(c => c.end+.6)), low = Math.min(b.y0, ...cols.filter(c => c.on).map(c => c.end)); let x1 = b.x1; jets.forEach(j => { x1 = Math.max(x1, j.n.x+j.vx*j.T); b.x0 = Math.min(b.x0, j.n.x+j.vx*j.T); });
+    const lowest = jets.length ? floor : Math.min(low, b.y0)-.4, c = {x:(b.x0+x1)/2, y:(top+lowest)/2, z:0}, ty = Math.tan(FOV*Math.PI/360), tx = ty*W3/H3, sY = Math.sin(cam3.yaw), cY = Math.cos(cam3.yaw), sP = Math.sin(cam3.pitch), cP = Math.cos(cam3.pitch); let dist = 6;
+    for (const x of [b.x0, x1]) for (const y of [lowest, top]) for (const z of [-1, 1]){ const dx = x-c.x, dy = y-c.y, rx = dx*cY-z*sY, rz = dx*sY+z*cY, ry = dy*cP-rz*sP, d = rz*cP+dy*sP; dist = Math.max(dist, Math.abs(rx)/tx*1.06+d, Math.abs(ry)/ty*1.13+d); }
+    const up = 58/H3, down = ($('answer').offsetHeight+4)/H3; dist /= 1-up-down; return {...c, y:c.y + (up-down)*dist*ty*cP, dist}; }   // 上面留給按鈕、下面留給答案
+  const place = () => { const {yaw, pitch, dist} = cam3; camera.position.set(cam3.x+dist*Math.sin(yaw)*Math.cos(pitch), cam3.y+dist*Math.sin(pitch), cam3.z+dist*Math.cos(yaw)*Math.cos(pitch)); camera.lookAt(cam3.x, cam3.y, cam3.z); camera.updateMatrixWorld(); };
+  const flat = (x, y, z=0) => { const v = V(x, y, z).project(camera); return {x:(v.x+1)/2*W3, y:(1-v.y)/2*H3, back:v.z>1}; };
+
+  function bubbles(dt){
+    const pos = bits.geometry.attributes.position.array, look = bits.geometry.attributes.look.array; let k = 0;
+    if (opt.run) R.info.forEach((t, i) => { phase[i] += dt*speed*t.v; });
+    for (const d of dots){ const t = R.info[d.i], path = paths[d.i], k3 = k*3, k2 = k*2; k++; if (!t.v){ look[k2+1] = 0; continue; }
+      const mix = 1-laminar(t.Re), y = (phase[d.i]/d.step+d.set)%1; let l = d.from + d.step*y*profile(t.Re, d.f) + mix*d.step*.06*Math.sin(d.w*3+y*9), f = d.f, a = d.a;   // 紊流再加上擾動
+      if (mix){ f = clamp(f+mix*.14*y*Math.sin(d.w+y*11), 0, .97); a += mix*.9*y*Math.cos(d.w*2+y*7); }
+      if (l>path.len || l<0){ look[k2+1] = 0; continue; }
+      const back = t.Q<0 ? path.len-l : l, [x, yy, tx, ty] = spot(path, back), r = path.r(back)*.94, c = Math.cos(a)*f*r, s = Math.sin(a)*f*r; pos[k3] = x-ty*c; pos[k3+1] = yy+tx*c; pos[k3+2] = s;
+      look[k2] = Math.max(.022, r*d.size); look[k2+1] = .95*Math.sin(Math.PI*y)**.6; }
+    for (const j of jets){ j.p = ((j.p||0) + (opt.run ? dt*Math.min(speed, 1)/j.T : 0))%1; for (let m=0; m<60 && k<look.length/2; m++, k++){ const t = ((j.p+m/60)%1)*j.T, a = m*2.4, r = j.r0*(.25+.5*((m*7)%10)/10); pos[k*3] = j.n.x+j.vx*t; pos[k*3+1] = j.n.y+j.vy*t-G*t*t/2+Math.cos(a)*r; pos[k*3+2] = Math.sin(a)*r; look[k*2] = j.r0*.2; look[k*2+1] = .75; } }
+    for (; k<look.length/2; k++) look[k*2+1] = 0;
+    bits.geometry.attributes.position.needsUpdate = bits.geometry.attributes.look.needsUpdate = true; bits.material.uniforms.k.value = H3*ratio/2/Math.tan(FOV*Math.PI/360);
+  }
+
+  /* 疊在 3D 上的字和線 */
+  function overlay(){
+    g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, W3, H3); const white = ink('--ink'), soft = ink('--ink2'), tint = ink('--tint'), deep = ink('--deep'), used = [], bottom = H3-$('answer').offsetHeight+20;
+    const text = (s, x, y, color=white, size=13, align='center') => { g.font = `600 ${size}px system-ui,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif`; g.textAlign = align; g.textBaseline = 'middle'; const w = g.measureText(s).width+8, x0 = align==='center' ? x-w/2 : align==='right' ? x-w+4 : x-4, b = [x0, y-size*.75, w, size*1.5]; if (b[0]<2 || b[0]+w>W3-2 || b[1]<2 || b[1]+b[3]>bottom || used.some(u => b[0]<u[0]+u[2] && u[0]<b[0]+b[2] && b[1]<u[1]+u[3] && u[1]<b[1]+b[3])) return false; used.push(b); g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = deep; g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y); return true; };
+    picks.forEach((k, m) => { const s = R.state(k.i, k.s), c = flat(s.x, s.y), r = fatR(net.pipes[k.i].d), e = flat(s.x, s.y+r), q = Math.max(9, Math.abs(e.y-c.y)+5); for (const [col, w] of [[deep, 7], [tint, 3]]){ g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.arc(c.x, c.y, q, 0, 7); g.stroke(); } text(`${'AB'[m]}  ${num(s.p/1000)} kPa`, c.x, c.y+q+14, tint, 15); });
+    if (R.Q[inside]) arrows(white, soft, deep, text);
+    if (opt.tubes && inside<0){ g.setLineDash([2, 5]); g.lineWidth = 1.5; g.lineCap = 'round'; g.strokeStyle = soft; net.pipes.forEach((p, i) => { const t = cols.filter(c => c.i===i && c.on && Math.abs(c.end-c.level)<.01); g.beginPath(); t.forEach((c, k) => { const q = flat(c.x, c.end), joined = k && !(p.on||[]).some(d => d.at>t[k-1].s && d.at<c.s); g[joined ? 'lineTo' : 'moveTo'](q.x, q.y); }); g.stroke(); }); g.setLineDash([]);   // 中間有泵或閥就斷開：壓力在那裡是一下子跳的
+      cols.forEach(c => { if (c.on && Math.abs(c.end-c.level)>.01){ const q = flat(c.x, c.end); text(`${c.level>c.end ? '↑' : '↓'} ${num(c.level-c.y)} m`, q.x, q.y-12, soft); } }); }
+    if (!opt.label || inside>=0) return;
+    net.nodes.forEach((n, i) => { if (!n.tank) return; const t = tankBox(i), q = flat((t.x0+t.x1)/2, t.y1); text(`液面 ${raw(t.level)} m`, q.x, q.y-12); });
+    pumps(R).forEach(u => { const s = R.state(u.i, u.c.at), q = flat(s.x, s.y-Math.max(.42, fatR(net.pipes[u.i].d)*2.1)); text(u.Q>0 ? `揚程 ${num(u.H)} m` : '泵', q.x, q.y+14); });
+    if (R.at.some(a => a.length>2)) net.pipes.forEach((p, i) => { if (!R.Q[i]) return; const s = R.state(i, .5), q = flat(s.x, s.y-fatR(p.d)); text(flowText(Math.abs(R.Q[i])), q.x, q.y+13, soft); });
+  }
+
+  function arrows(white, soft, deep, text){   // 課本上的流速分布圖：箭頭長度就是那裡的流速
+    const p = net.pipes[inside], a = net.nodes[p.a], b = net.nodes[p.b], t = R.info[inside], c = R.state(inside, insideAt), r = fatR(p.d)*.97, L = gap(a, b), d = Math.sign(t.Q), ux = (b.x-a.x)/L*d, uy = (b.y-a.y)/L*d, len = r*1.35, at = (f, v) => flat(c.x-uy*f*r+ux*(v-1)*len, c.y+ux*f*r+uy*(v-1)*len), u = f => profile(t.Re, Math.abs(f));
+    const stroke = (pts, w, dash=[]) => { for (const [col, wide] of [[deep, w+3], [white, w]]){ g.setLineDash(dash); g.strokeStyle = col; g.lineWidth = wide; g.lineCap = g.lineJoin = 'round'; g.beginPath(); pts.forEach((q, k) => g[k ? 'lineTo' : 'moveTo'](q.x, q.y)); g.stroke(); } g.setLineDash([]); };
+    stroke([at(-1, 0), at(1, 0)], 2); for (let k=-5; k<=5; k++){ const f = k/5.6, q = at(f, u(f)), o = at(f, 0), w = Math.hypot(q.x-o.x, q.y-o.y); if (w<8) continue; const ex = (q.x-o.x)/w, ey = (q.y-o.y)/w; stroke([o, q], 1.6); stroke([{x:q.x-ex*8-ey*4, y:q.y-ey*8+ex*4}, q, {x:q.x-ex*8+ey*4, y:q.y-ey*8-ex*4}], 1.6); }
+    stroke(Array.from({length:61}, (_, k) => { const f = -1+k/30; return at(f, u(f)); }), 2.4); stroke([at(-1.12, 1), at(1.12, 1)], 1.4, [2, 6]);
+    const tip = at(0, u(0)), o = at(0, 0), dx = tip.x-o.x, dy = tip.y-o.y, side = Math.abs(dx)>Math.abs(dy), mean = at(ux*dx>0 && side || !side ? -1.12 : 1.12, 1);
+    side ? text(`中心 ${num(u(0)*t.v)} m/s`, tip.x+12*Math.sign(dx), tip.y, white, 14, dx<0 ? 'right' : 'left') : text(`中心 ${num(u(0)*t.v)} m/s`, tip.x, tip.y+17*Math.sign(dy), white, 14);
+    side ? text(`平均 ${num(t.v)} m/s`, mean.x, mean.y+(mean.y>at(0, 1).y ? 14 : -14), soft, 14) : text(`平均 ${num(t.v)} m/s`, mean.x+(mean.x>o.x ? 10 : -10), mean.y, soft, 14, mean.x>o.x ? 'left' : 'right');
+  }
+
+  function paint(now){
+    queued = false; if (!G3 || W3<2) return; const dt = Math.min(.05, (now-last)/1000||0); last = now; let busy = opt.run && (R.Q.some(q => q) || rotors.length);
+    if (auto) goal = frame(); if (goal){ const k = calm.matches || !paint.once ? 1 : 1-Math.exp(-dt*6); let far = 0; for (const n in goal){ const d = goal[n]-cam3[n]; cam3[n] += d*k; far = Math.max(far, Math.abs(d)); } if (far>.004 && k<1) busy = true; else goal = null; paint.once = true; }
+    if (opt.run) rotors.forEach(r => { r.rotation.z -= dt*7; });
+    bubbles(dt); place(); G3.render(scene, camera); overlay(); if (busy) ask();
+  }
+  function ask(){ if (!queued){ queued = true; requestAnimationFrame(paint); } }
+
+  /* 操作：拖曳轉動，兩指或滾輪縮放，點一下量測，點兩下放大到那裡 */
+  function nearest(x, y){ let best = 26, hit = null; net.pipes.forEach((p, i) => { const L = drawn(net, p), n = Math.max(6, Math.ceil(L*5)); for (let k=0; k<=n; k++){ const s = clamp(k/n, .01, .99), a = net.nodes[p.a], b = net.nodes[p.b], q = flat(a.x+(b.x-a.x)*s, a.y+(b.y-a.y)*s), d = Math.hypot(q.x-x, q.y-y); if (d<best){ best = d; hit = {i, s}; } } }); return hit; }
+  const ptr = new Map(); let moved = 0, spread = null, tapped = {t:0, x:0, y:0};
+  const zoom = k => { auto = false; goal = null; cam3.dist = clamp(cam3.dist*k, 1.2, 160); ask(); };
+  const pan = (dx, dy) => { auto = false; goal = null; const k = 2*cam3.dist*Math.tan(FOV*Math.PI/360)/H3, sP = Math.sin(cam3.pitch); cam3.x -= dx*k*Math.cos(cam3.yaw) + dy*k*sP*Math.sin(cam3.yaw); cam3.z += dx*k*Math.sin(cam3.yaw) - dy*k*sP*Math.cos(cam3.yaw); cam3.y += dy*k*Math.cos(cam3.pitch); ask(); };
+  gl.addEventListener('contextmenu', e => e.preventDefault());
+  gl.addEventListener('pointerdown', e => { gl.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]); if (ptr.size===1) moved = 0; spread = null; });
+  gl.addEventListener('pointermove', e => { const o = ptr.get(e.pointerId); if (!o || !G3) return; const dx = e.clientX-o[0], dy = e.clientY-o[1]; ptr.set(e.pointerId, [e.clientX, e.clientY]); moved += Math.hypot(dx, dy); if (moved<4) return;
+    if (ptr.size>1){ const [a, b] = [...ptr.values()], d = Math.hypot(a[0]-b[0], a[1]-b[1]), m = [(a[0]+b[0])/2, (a[1]+b[1])/2]; if (spread){ zoom(spread.d/d); pan(m[0]-spread.m[0], m[1]-spread.m[1]); } spread = {d, m}; }
+    else if (e.buttons & 2 || e.shiftKey) pan(dx, dy); else { if (goal && !auto) goal = null; cam3.yaw -= dx*.006; cam3.pitch = clamp(cam3.pitch+dy*.006, -.15, 1.45); ask(); } });
+  const up = e => { const was = ptr.size; ptr.delete(e.pointerId); spread = null; if (e.type!=='pointerup' || moved>6 || was>1 || !G3 || e.button) return;
+    const r = gl.getBoundingClientRect(), hit = nearest(e.clientX-r.left, e.clientY-r.top), again = e.timeStamp-tapped.t<330 && Math.hypot(e.clientX-tapped.x, e.clientY-tapped.y)<24; tapped = {t:e.timeStamp, x:e.clientX, y:e.clientY};
+    if (again && hit){ picks = picks.slice(0, -1); return enter(hit.i, hit.s); }
+    picks = !hit ? [] : picks.length===2 ? [hit] : [...picks, hit]; drawAnswer(); ask(); };
+  gl.addEventListener('pointerup', up); gl.addEventListener('pointercancel', up);
+  gl.addEventListener('wheel', e => { e.preventDefault(); if (G3) zoom(Math.exp(clamp(e.deltaY, -60, 60)*.003)); }, {passive:false});
+  const ro = new ResizeObserver(() => { W3 = box.clientWidth; H3 = box.clientHeight; if (!G3 || !W3 || !H3) return; ratio = Math.min(2, devicePixelRatio||1); G3.setPixelRatio(ratio); G3.setSize(W3, H3, false); ov.width = W3*ratio; ov.height = H3*ratio; camera.aspect = W3/H3; camera.updateProjectionMatrix(); paint.once = false; if (net) ask(); }); ro.observe(box);
+  function enter(i, s){            // 靠近一段管子，看裡面的速度分布
+    const p = net.pipes[i]; if (!p) return; const L = drawn(net, p), away = t => Math.min(t*L, (1-t)*L, ...(p.on||[]).map(c => Math.abs(c.at-t)*L));
+    s ??= [.5, .3, .7, .15, .85, .22, .78].reduce((b, t) => away(t)>away(b)+.05 ? t : b); const q = R.state(i, s), r = fatR(p.d), wide = Math.min(1, W3/H3/1.2);
+    auto = false; inside = i; insideAt = s; seed(); pace(); goal = {x:q.x, y:q.y-r*1.1, z:0, dist:Math.max(.7, r*13/wide), yaw:-.3, pitch:.1}; drawAnswer(); ask();
+  }
+  return {opt, update, ask, enter, FAT, get speed(){ return speed; }, get inside(){ return inside; }, home(){ auto = true; if (inside>=0){ inside = -1; if (G3){ seed(); pace(); } } Object.assign(cam3, {yaw:-.38, pitch:.17}); drawAnswer(); ask(); }, look(o){ auto = false; goal = null; Object.assign(cam3, o); ask(); }};
+})();
+
+/* ========== 6. 答案與圖表 ========== */
+const power = w => w>=1000 ? `${num(w/1000)} kW` : `${num(w)} W`;
+const TEXT = {                   // 警告：哪裡有問題、怎麼改
+  fail:() => '這張圖算不出穩定的結果。檢查有沒有兩台「給流量」的泵串在一起。',
+  source:() => '還沒有儲槽，液體沒有來源。選「儲槽」，點管子的一端。',
+  shut:() => '閥關著，所以沒有流動。',
+  weak:w => `泵的關閉揚程 ${num(w.H0)} m 不夠高，液體推不上去。`,
+  high:w => `出口比液面高 ${num(w.want)} m，靠重力流不過去。加一台泵，或把儲槽抬高。`,
+  still:() => '兩邊液面一樣高，沒有推動力，所以不會流。',
+  stuck:() => '推不動這個流量：前後有閥關著、吸入端沒有液體，或管子太細。',
+  brake:w => `不用泵也會流得比這快，泵現在反而在擋（揚程 ${num(w.H)} m）。`,
+  cavitate:w => `泵會空蝕：可用的 NPSH 只有 ${num(w.have)} m，泵需要 ${raw(w.need)} m。把泵放低、吸入管加粗，或抬高液面。`,
+  boil:() => '管內壓力低於液體的蒸氣壓，液體會氣化，實際流量會比算出來的小。',
+  between:w => `Re ${num(w.Re)} 落在過渡區（2,100 到 4,000），摩擦係數不穩定，結果只能參考。`
+};
+const mainPipe = () => sel?.p!==undefined && R.Q[sel.p] ? sel.p : R.info.reduce((b, t, i) => Math.abs(t.Q)>Math.abs(R.info[b].Q) ? i : b, 0);
+
+function measure(){              // 3D 上點 1 個位置看壓力，2 個看壓差是怎麼來的
+  const [a, b] = picks.map(k => ({...R.state(k.i, k.s), e:R.info[k.i].e})), w = R.fl.rho*G/1000; if (!a) return '';
+  if (!b) return `A 點壓力 ${num(a.p/1000)} kPa（表壓），等於 ${num(a.level-a.y)} m 液柱；流速 ${num(a.v)} m/s，高度 ${num(a.y)} m。再點一個位置量壓差。`;
+  const t = route(R), pos = (i, s) => t.path.indexOf(i) + (R.Q[i]>0 ? s : 1-s); let up = 0;   // 沒有分岔時，算出 A、B 之間的泵給了多少
+  if (t){ const [x, y] = picks.map(k => pos(k.i, k.s)); t.pumps.forEach(u => { const z = pos(u.i, u.c.at); if (z>Math.min(x, y) && z<Math.max(x, y)) up += x<y ? u.H : -u.H; }); }
+  const parts = [['高度', w*(b.y-a.y)], ['動能', w*(b.e-a.e)], [t || !pumps(R).length ? '摩擦' : '摩擦和泵', w*(a.head-b.head+up)], ['泵', -w*up]].filter(q => Math.abs(q[1])>5e-3);
+  return `p(A) − p(B) = ${num((a.p-b.p)/1000)} kPa` + parts.map(([n, v], k) => `${k ? (v<0 ? ' − ' : ' + ') : v<0 ? ' = −' : ' = '}${n} ${num(Math.abs(v))}`).join('');
+}
+function drawAnswer(){
+  const i = mainPipe(), t = R.info[i], B = budget(R), u = pumps(R).filter(u => u.c.mode==='flow' && u.Q>0 && u.H>0), flowing = t && t.Q;
+  $('big').textContent = !net.pipes.length ? '先畫一根管子' : !flowing ? '沒有流動' : u.length===1 ? `泵要給 ${num(u[0].H)} m 揚程，${power(u[0].power)}` : B.through*HOUR>=1 ? `每小時 ${num(B.through*HOUR)} m³` : `每分鐘 ${num(B.through*60000)} L`;
+  $('sub').textContent = [flowing && `${regime(t.Re)}，Re ${num(t.Re)}`, flowing && `流速 ${num(t.v)} m/s`, flowing && u.length===1 && flowText(B.through), fluidName()].filter(Boolean).join('　');
+  const near = net.pipes[view.inside] && R.info[view.inside], m = measure() || (near?.Q ? `管內放大：${near.Re<=2100 ? '層流，速度是拋物線分布，中心流速是平均的 2 倍' : near.Re<4000 ? '過渡區，在層流和紊流之間跳動' : '紊流，速度比較平均，中心流速大約是平均的 1.2 倍'}。` : ''), w = W[0], msg = $('msg'); msg.classList.toggle('bad', !m && !!w && w.level>1);
+  msg.textContent = m || (w ? TEXT[w.id](w) : net.pipes.length ? '點上面的玻璃管，看那裡的壓力；點兩個位置，看壓差。' : '');
+  $('note').textContent = `假設：穩定流動、管子全滿、不可壓縮的牛頓流體。K 值用 Geankoplis 表 2.10-1。3D 管徑放大 ${view.FAT} 倍` + (view.speed===1 ? '，流動是實際速度。' : view.speed>1 ? `，流動快轉 ${view.speed} 倍。` : `，流動慢放 ${num(1/view.speed, 2).replace(/\.0$/, '')} 倍。`);
+}
+
+let tab = 'energy';
+const TABS = {energy:['能量', drawEnergy], steps:['算式', drawSteps], factor:['摩擦係數', drawFactor], curve:['泵曲線', drawCurve]};
+function drawPanel(){ const box = $('panel'), top = box.scrollTop; if (!R.Q.some(q => q)) box.innerHTML = `<p class="lead">${net.pipes.length ? '有流動之後，這裡會列出計算結果。' : '從儲槽拉一根管子出來，就會開始流。'}</p>`; else TABS[tab][1](box); box.scrollTop = top; }
+
+function drawEnergy(box){        // 每公斤液體的能量花在哪
+  const B = budget(R), rows = [['提升高度', B.lift, 1], ['直管摩擦', B.pipe], ['管件', B.fit], ['閥', B.valve], ['被泵擋掉', -B.pump], ['出口的動能', B.out]].filter(r => r[1]>5e-4), all = rows.reduce((t, r) => t+r[1], 0), top = Math.max(...rows.map(r => r[1]));
+  const from = [B.pump>5e-4 && `泵給 ${num(B.pump)} J`, B.lift<-5e-4 && `位差給 ${num(-B.lift)} J`].filter(Boolean).join('，');
+  box.innerHTML = `<p class="lead">每公斤液體，${from}，花在：</p><div class="bars">${rows.map(([n, v, use]) => `<span>${n}</span><i class="${use ? 'use' : ''}" style="width:${(v/top*100).toFixed(1)}%"></i><b>${num(v)} J</b><em>${num(v/all*100, 2)}%</em>`).join('')}</div>`;
+}
+
+function drawSteps(box){         // 照課本的順序把數字代進去
+  const t = route(R), f = R.fl; if (!t) return drawTable(box);
+  const li = [], add = (name, body) => li.push(`<li><b>${name}</b> ${body}</li>`), q = t.Q, many = t.runs.length>1; let sum = [], jet = 0;
+  for (const r of t.runs){ const tag = many ? `<small>${inch(r.d) || raw(r.d)+' mm'}</small> ` : '', ke = r.v*r.v/2, lam = r.Re<=2100;
+    add('流速', `${tag}v = Q/A = ${num(q)} ÷ ${num(r.A)} = <strong>${num(r.v)} m/s</strong>`);
+    add('雷諾數', `${tag}Re = ρvD/μ = ${raw(f.rho)} × ${num(r.v)} × ${raw(r.D)} ÷ ${raw(f.mu)} = <strong>${num(r.Re)}</strong>，${regime(r.Re)}`);
+    add('摩擦係數', lam ? `${tag}f = 16/Re = <strong>${num(r.f)}</strong>` : `${tag}ε/D = ${raw(net.eps)} ÷ ${raw(r.d)} = ${num(r.rough)}，f = <strong>${num(r.f)}</strong> <small>（Fanning，由 Colebrook 式；Darcy 的 f 是它的 4 倍）</small>`);
+    add('直管摩擦', `${tag}4f(L/D)(v²/2) = 4 × ${num(r.f)} × (${raw(r.L)} ÷ ${raw(r.D)}) × ${num(ke)} = <strong>${num(r.F)} J/kg</strong>`); sum.push(r.F);
+    const NAME = {in:'入口', bend:'彎頭', tee:'三通', shrink:'縮管', grow:'擴管', valve:'閥', out:'出口'}, items = Object.entries(r.items).filter(([k]) => NAME[k]), J = items.reduce((s, [, i]) => s+i.J, 0); jet += r.items.jet?.J || 0;
+    if (items.length){ add('管件', `${tag}ΣK(v²/2) = (${items.map(([k, i]) => `${NAME[k]} ${raw(+i.k.toPrecision(3))}`).join(' + ')}) × ${num(ke)} = <strong>${num(J)} J/kg</strong>`); sum.push(J); } }
+  const F = sum.reduce((a, b) => a+b, 0), a = net.nodes[t.start], b = net.nodes[t.end], za = a.y+(a.tank ? a.tank.h : 0), zb = b.y+(b.tank ? b.tank.h : 0), dp = ((b.tank?.p||0)-(a.tank?.p||0))*1000/f.rho, gz = G*(zb-za), Ws = gz+dp+jet+F;
+  add('總摩擦', `ΣF = ${sum.map(v => num(v)).join(' + ')} = <strong>${num(F)} J/kg</strong>`);
+  const terms = [['g(z₂ − z₁)', gz], ['(p₂ − p₁)/ρ', dp], ['v₂²/2α', jet], ['ΣF', F]].filter(q => q[1]), form = terms.map(q => q[0]).join(' + '), nums = terms.map(([, v], k) => k ? `${v<0 ? '− ' : '+ '}${num(Math.abs(v))}` : num(v)).join(' ');   // 機械能平衡：液面流速當作 0，流到大氣才有出口動能
+  if (t.pumps.length){ const u = t.pumps, one = u[0], W1 = u.reduce((s, p) => s+p.H*G, 0), wg = f.rho*G, air = (ATM-f.pv)/wg, rise = t.H1-one.y;
+    add('能量平衡', `−Wₛ = ${form} = ${nums} = <strong>${num(Ws)} J/kg</strong>`);
+    add('揚程', `H = −Wₛ/g = ${num(W1)} ÷ 9.807 = <strong>${num(W1/G)} m</strong>`);
+    if (u.length===1){ add('軸功率', `ρQ(−Wₛ)/η = ${raw(f.rho)} × ${num(q)} × ${num(W1)} ÷ ${raw(one.c.eff)} = <strong>${power(one.power)}</strong>`);
+      add('可用 NPSH', `(大氣壓 − 蒸氣壓)/ρg + 液面到泵的高度 − 吸入段摩擦 = ${num(air)} ${rise<0 ? '−' : '+'} ${num(Math.abs(rise))} − ${num(Math.max(0, air+rise-one.npsh))} = <strong>${num(one.npsh)} m</strong>，泵需要 ${raw(one.c.npshr)} m`); } }
+  else add('能量平衡', `${form} = ${nums} = <strong>${Math.abs(Ws)<.005*F ? '0' : num(Ws)}</strong> <small>（流量未知時要試誤：先猜 v，算出 ΣF，直到加起來是 0；上面是試到最後的結果）</small>`);
+  box.innerHTML = `<button class="copy" type="button">複製</button><ol class="steps">${li.join('')}</ol>`;
+  box.querySelector('.copy').onclick = async e => { const text = [...box.querySelectorAll('li')].map((l, i) => `${i+1}. ${l.textContent.replace(/\s+/g, ' ').trim()}`).join('\n'); try { await navigator.clipboard.writeText(text); e.target.textContent = '已複製'; } catch { e.target.textContent = '請直接選取'; } setTimeout(() => { e.target.textContent = '複製'; }, 1800); };
+}
+function drawTable(box){         // 有分岔：每一段分開算
+  const rows = net.pipes.map((p, i) => [p, R.info[i], R.parts[i]]).filter(r => r[1].Q);
+  box.innerHTML = `<p class="lead">管路有分岔或繞成一圈，每段分開算；接頭處流入等於流出，並聯的兩邊損失相等。</p><table><thead><tr><th>管子</th><th>流量 m³/h</th><th>流速 m/s</th><th>Re</th><th>f</th><th>損失 J/kg</th></tr></thead><tbody>${rows.map(([p, t, ps]) => `<tr><td>${inch(p.d) || raw(p.d)+' mm'}，${raw(t.L)} m</td><td>${num(Math.abs(t.Q)*HOUR)}</td><td>${num(t.v)}</td><td>${num(t.Re)}</td><td>${num(t.f)}</td><td>${num(ps.reduce((s, c) => c.kind==='pump' ? s : s+Math.abs(c.h), 0)*G)}</td></tr>`).join('')}</tbody></table>`;
+}
+
+/* 兩張圖共用的座標軸。x、y 是 [最小, 最大, 是否對數] */
+function plot(box, {x, y, xt, yt, xn, yn, right=16}){
+  box.innerHTML = '<div class="plot"><svg></svg></div>'; const w = box.firstChild.clientWidth, h = Math.max(150, box.firstChild.clientHeight-4), L = 46, T = 22, B = 36, map = ([a, b, lg], p, q) => v => p+(q-p)*(lg ? Math.log(v/a)/Math.log(b/a) : (v-a)/(b-a)), X = map(x, L, w-right), Y = map(y, h-B, T);
+  const back = px => { const t = clamp((px-L)/(w-right-L), 0, 1); return x[2] ? x[0]*(x[1]/x[0])**t : x[0]+(x[1]-x[0])*t; };
+  const base = xt.map(([v, t]) => `<path class="axis" d="M${X(v)} ${T}V${h-B}"/><text x="${X(v)}" y="${h-B+15}" text-anchor="middle">${t}</text>`).join('') + yt.map(([v, t]) => `<path class="axis" d="M${L} ${Y(v)}H${w-right}"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end">${t}</text>`).join('') + `<text x="${w-right}" y="${h-3}" text-anchor="end">${xn}</text><text x="0" y="11">${yn}</text>`;
+  const path = pts => 'M'+pts.map(p => `${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join('L');
+  return {X, Y, path, w, h, T, B, L, draw(html){ box.querySelector('svg').innerHTML = base+html; }, hover(fn){ const d = box.firstChild, tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; d.append(tip); d.onpointermove = e => { const px = e.clientX-d.getBoundingClientRect().left; if (px<L || px>w-right){ tip.hidden = true; return; } const v = back(px), [text, yy] = fn(v); tip.hidden = false; tip.textContent = text; tip.style.left = clamp(X(v)-tip.offsetWidth/2, 0, w-tip.offsetWidth)+'px'; tip.style.top = clamp(Y(yy)-40, 0, h-50)+'px'; }; d.onpointerleave = () => { tip.hidden = true; }; }};
+}
+function drawFactor(box){        // 課本那張 f 對 Re 的圖，標出現在的位置
+  const p = plot(box, {x:[500, 1e7, 1], y:[.0018, .025, 1], xn:'雷諾數 Re', yn:'摩擦係數 f（Fanning）', right:52, xt:[[1e3, '10³'], [1e4, '10⁴'], [1e5, '10⁵'], [1e6, '10⁶'], [1e7, '10⁷']], yt:[[.002, '0.002'], [.005, '0.005'], [.01, '0.01'], [.02, '0.02']]});
+  const run = rr => { const out = []; for (let k=0; k<=60; k++){ const Re = 4000*(1e7/4000)**(k/60); out.push([Re, fanning(Re, rr)]); } return out; }, clip = pts => pts.filter(q => q[1]<=.025 && q[1]>=.0018), out = [];
+  out.push(`<rect x="${p.X(2100)}" y="${p.T}" width="${p.X(4000)-p.X(2100)}" height="${p.h-p.B-p.T}" fill="var(--fill)"/><text x="${p.X(2900)}" y="${p.h-p.B-7}" text-anchor="middle">過渡</text>`);
+  out.push(`<path class="line" stroke="var(--ink2)" d="${p.path(clip([500, 700, 1000, 1500, 2100].map(r => [r, 16/r])))}"/><text class="name" x="${p.X(900)-4}" y="${p.Y(16/900)+16}" text-anchor="end">16/Re</text>`);
+  for (const rr of [0, 1e-4, 1e-3, .004, .015]){ const c = clip(run(rr)); out.push(`<path class="line" style="stroke-width:1.2" stroke="var(--ink2)" d="${p.path(c)}"/><text x="${p.w-46}" y="${p.Y(c[c.length-1][1])+4}">${rr || '光滑'}</text>`); }
+  const live = R.info.map((t, i) => ({...t, i})).filter(t => t.Q), seen = new Set(), i = mainPipe();
+  for (const t of live){ const k = `${t.rough.toFixed(6)}`; if (seen.has(k)) continue; seen.add(k); if (t.Re>4000) out.push(`<path class="line" stroke="var(--tint)" opacity=".75" d="${p.path(clip(run(t.rough)))}"/>`); }
+  for (const t of live) out.push(`<circle cx="${p.X(clamp(t.Re, 500, 1e7))}" cy="${p.Y(clamp(t.f, .0018, .025))}" r="${t.i===i ? 7 : 5}" fill="var(--tint)" stroke="var(--deep)" stroke-width="2"/>`);
+  const t = R.info[i]; p.draw(out.join('') + `<text class="name" style="font-weight:600;font-size:14px;paint-order:stroke;stroke:var(--deep);stroke-width:4px" x="${clamp(p.X(clamp(t.Re, 500, 1e7))+12, 60, p.w-150)}" y="${p.Y(clamp(t.f, .0018, .025))-12}">f = ${num(t.f)}</text><text x="${p.w}" y="11" text-anchor="end">右邊數字是 ε/D</text>`);
+  p.hover(Re => { const f = fanning(Re, t.rough); return [`Re ${num(Re)}，f ${num(f)}`, clamp(f, .0018, .025)]; });
+}
+function drawCurve(box){         // 泵曲線和系統曲線的交點，就是會流多少
+  const list = pumps(R), u = list.find(u => u.i===sel?.p && u.k===sel?.k) || list[0]; if (!u){ box.innerHTML = '<p class="lead">這條管路沒有泵。選「泵」，點一下管子放上去，這裡會畫出泵曲線和系統曲線。</p>'; return; }
+  const fixed = u.c.mode==='flow', Qm = fixed ? u.c.Q*1.6 : u.c.Qm, sys = systemCurve(net, u.i, u.k, Qm).filter(q => q[1]<HMAX*.99), top = fixed ? Math.max(u.H*1.5, ...sys.map(q => q[1]))*1.05 : u.c.H0*1.15, low = Math.min(0, ...sys.map(q => q[1])), nice = (a, b, n) => { const s = (b-a)/n, m = 10**Math.floor(Math.log10(s)), k = [1, 2, 5, 10].find(k => k*m>=s)*m, out = []; for (let v=Math.ceil(a/k)*k; v<=b*1.0001; v+=k) out.push([v, +v.toPrecision(6)]); return out; };
+  const toH = Qm*HOUR, p = plot(box, {x:[0, toH], y:[low, top], xn:'流量 m³/h', yn:'揚程 m', right:18, xt:nice(0, toH, 6), yt:nice(low, top, 5)}), S = sys.map(([q, h]) => [q*HOUR, h]).filter(q => q[1]<=top), C = fixed ? [] : Array.from({length:41}, (_, k) => [toH*k/40, u.c.H0*(1-(k/40)**2)]), out = [];
+  if (C.length) out.push(`<path class="line" stroke="var(--ink)" d="${p.path(C)}"/><text class="name" x="${p.X(toH*.04)}" y="${p.Y(u.c.H0)-8}">泵曲線</text>`);
+  if (S.length>1){ const e = S[S.length-1]; out.push(`<path class="line" stroke="var(--fluid)" d="${p.path(S)}"/><text class="name" x="${p.X(e[0])+(e[0]<toH*.84 ? 8 : -12)}" y="${p.Y(e[1])+(e[0]<toH*.84 ? 10 : -8)}" text-anchor="${e[0]<toH*.84 ? 'start' : 'end'}">系統曲線</text>`); }
+  if (u.Q>0){ const x = p.X(u.Q*HOUR), y = p.Y(u.H); out.push(`<path stroke="var(--tint)" stroke-dasharray="3 5" stroke-width="1.5" fill="none" d="M${p.L} ${y}H${x}V${p.Y(low)}"/><circle cx="${x}" cy="${y}" r="7" fill="var(--tint)" stroke="var(--deep)" stroke-width="2"/><text class="name" style="font-weight:600;font-size:14px;paint-order:stroke;stroke:var(--deep);stroke-width:4px" x="${x>p.w-190 ? x-14 : x+14}" y="${y+(x>p.w-190 ? -14 : 5)}" text-anchor="${x>p.w-190 ? 'end' : 'start'}">${num(u.Q*HOUR)} m³/h，${num(u.H)} m</text>`); }
+  p.draw(out.join('')); const at = (pts, x) => { for (let k=1; k<pts.length; k++) if (pts[k][0]>=x){ const [a, b] = [pts[k-1], pts[k]]; return a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]||1); } return NaN; };
+  p.hover(q => { const s = at(S, q), c = C.length ? at(C, q) : NaN; return [`${num(q)} m³/h` + (isFinite(c) ? `，泵 ${num(c)} m` : '') + (isFinite(s) ? `，系統需要 ${num(s)} m` : ''), isFinite(s) ? clamp(s, low, top) : top/2]; });
+}
+
+/* ========== 7. 介面 ========== */
+const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d.startsWith('<') ? d : `<path d="${d}"/>`}</svg>`;
+const TOOLS = {                  // 代號：[名稱, 用法, 圖示]
+  pick:['選取', '點管子、泵、閥或儲槽來調整；按住可以拖著走。', 'M6 4l12 8.5-5.6 1.1L9.6 19z'],
+  pipe:['管子', '按住拖曳，拉出一根管子。碰到其他管子就會接通。', 'M3 16h8.5a4.5 4.5 0 0 0 4.5-4.5V3M3 21h10.5a7.5 7.5 0 0 0 7.5-7.5V3'],
+  tank:['儲槽', '點空白處或管子的一端，放一個儲槽。', '<path d="M4 4v16h16V4"/><path d="M4 11c2.7-1.6 5.3 1.6 8 0s5.3 1.6 8 0"/>'],
+  pump:['泵', '點管子放一台泵；再點一次泵，換方向。', '<circle cx="12" cy="12" r="8.5"/><path class="solid" d="M8.6 6.6L18 12l-9.4 5.4z"/>'],
+  valve:['閥', '點管子放一個閥，拉開度控制流量。', 'M3 7l18 10V7L3 17zM12 12V4M8.5 4h7'],
+  erase:['擦除', '點管子、泵、閥或儲槽，把它拿掉。', 'M9 19l-4.1-4.1a2 2 0 0 1 0-2.8l7.2-7.2a2 2 0 0 1 2.8 0l4.2 4.2a2 2 0 0 1 0 2.8L12.2 19M8.6 8.4l7 7M9 19h10.5']
+};
+const button = (box, html, label, act) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = html; if (label){ b.title = label; b.setAttribute('aria-label', label); } b.onclick = () => act(b); $(box).append(b); return b; };
+const say = text => { $('hint').textContent = text; };
+const toolButtons = Object.keys(TOOLS).map(k => { const b = button('tools', icon(TOOLS[k][2])+`<span>${TOOLS[k][0]}</span>`, '', () => { tool = k; if (k!=='pick') sel = null; tip = ''; sync(); drawBoard(); drawInspector(); drawLocal(); }); b.dataset.k = k; return b; });
+const undoB = button('edit', icon('M8.5 5 4.5 9l4 4M4.5 9H14a5 5 0 0 1 0 10h-3.5'), '復原', () => restore(past, next)), redoB = button('edit', icon('M15.5 5l4 4-4 4M19.5 9H10a5 5 0 0 0 0 10h3.5'), '重做', () => restore(next, past));
+button('edit', icon('M5 7h14M9.8 7V4.6h4.4V7M7 7l.8 12.4h8.4L17 7M10.4 10.6v5.4M13.6 10.6v5.4'), '清空畫板', () => { if (!net.nodes.length) return; remember(); net.nodes = []; net.pipes = []; sel = null; tip = ''; tool = 'pipe'; picks = []; fitBoard(); refresh(true); view.home(); });
+function sync(){ toolButtons.forEach(b => b.setAttribute('aria-pressed', b.dataset.k===tool)); say(tip || TOOLS[tool][1]); undoB.disabled = !past.length; redoB.disabled = !next.length; }
+
+for (const [key, name, label] of [['tubes', '水柱', '顯示玻璃管裡的水柱，高度代表壓力'], ['label', '標示', '顯示液面、揚程和流量']]){ const b = button('views', name, label, () => { view.opt[key] = !view.opt[key]; b.setAttribute('aria-pressed', view.opt[key]); view.update(); }); b.setAttribute('aria-pressed', view.opt[key]); }
+const PLAY = ['<path class="solid" d="M8 5l11 7-11 7z"/>', 'M8.5 5.5v13M15.5 5.5v13'], playB = button('views', '', '', () => { view.opt.run = !view.opt.run; showPlay(); view.ask(); }), showPlay = () => { playB.innerHTML = icon(PLAY[+view.opt.run]); const t = view.opt.run ? '暫停流動' : '開始流動'; playB.title = t; playB.setAttribute('aria-label', t); }; showPlay();
+button('views', '管內', '放大看管子裡面的流速分布', () => view.enter(mainPipe()));
+button('views', '重設', '回到整條管路', () => view.home());
+
+const groups = {}; SAMPLES.forEach((s, i) => { const g = groups[s.group] ||= $('samples').appendChild(Object.assign(document.createElement('optgroup'), {label:s.group})); g.append(new Option(s.name, i)); });
+$('samples').onchange = e => { const s = SAMPLES[e.target.value]; e.target.value = ''; load(s); };
+const tabButtons = Object.keys(TABS).map(k => { const b = button('tabs', TABS[k][0], '', () => { tab = k; tabButtons.forEach(x => { x.setAttribute('aria-selected', x===b); }); $('panel').scrollTop = 0; drawPanel(); }); b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'panel'); b.setAttribute('aria-selected', k===tab); return b; });
+
+$('tabs').addEventListener('keydown', e => { const d = {ArrowRight:1, ArrowLeft:-1}[e.key], k = tabButtons.indexOf(document.activeElement); if (!d || k<0) return; const b = tabButtons[(k+d+tabButtons.length)%tabButtons.length]; b.focus(); b.click(); });
+
+try { const s = JSON.parse(localStorage.getItem('pipe-flow')); if (s?.pipes?.length && solve(s).good){ net = s; } } catch {}
+if (!net){ net = structuredClone(SAMPLES[0].net); sel = {...SAMPLES[0].sel}; tip = SAMPLES[0].tip; }
+let size = ''; const ro2 = new ResizeObserver(() => { const now = `${ed.clientWidth}x${ed.clientHeight}`; if (now===size) return; size = now; fitBoard(); refresh(true); }); ro2.observe(ed);
+let wide = 0; const ro3 = new ResizeObserver(() => { const w = $('panel').clientWidth; if (w===wide) return; wide = w; if (R) drawPanel(); }); ro3.observe($('panel'));
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => refresh());
+fitBoard(); refresh(true);
+</script>
+</body>
+</html>
