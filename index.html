@@ -59,6 +59,7 @@ option,optgroup{color:var(--ink);background:var(--paper)}
 #left>header{display:flex;align-items:center;gap:12px;padding:18px 22px 12px}
 h1{flex:1;font-size:1.55rem;line-height:1.2;font-weight:600;letter-spacing:-.01em}
 #samples{flex:none;max-width:9.5rem}
+#drill{flex:none;display:flex;align-items:center;height:44px;padding:0 16px;border-radius:22px;background:var(--fill);color:inherit;text-decoration:none}
 
 /* 畫板 */
 #paper{position:relative;flex:1;min-height:0}
@@ -157,6 +158,7 @@ th:first-child,td:first-child{text-align:left}
   body{height:auto}
   #left>header{order:0;padding:10px 16px}
   h1{font-size:1.25rem}
+  #samples{max-width:6.2rem}
   body>main{display:flex;flex-direction:column;height:auto;min-height:0}
   #stage{order:1;position:sticky;top:0;z-index:3;flex:none;height:40vh;height:40svh;min-height:16.5rem;color-scheme:dark;color:var(--ink)}
   #paper{order:2;flex:none;height:43vh;height:43svh;min-height:18.5rem}
@@ -180,6 +182,7 @@ th:first-child,td:first-child{text-align:left}
   <div class="side" id="left">
     <header>
       <h1>畫管路，看流動</h1>
+      <a id="drill" href="practice.html">練習</a>
       <select id="samples" aria-label="載入範例"><option value="">範例</option></select>
     </header>
     <section id="paper" aria-label="管路側視圖">
@@ -215,6 +218,7 @@ th:first-child,td:first-child{text-align:left}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="flow.js"></script>
+<script src="practice.js"></script>
 <script>
 /* ========== 1. 狀態與共用 ========== */
 const $ = id => document.getElementById(id);
@@ -222,6 +226,7 @@ const calm = matchMedia('(prefers-reduced-motion:reduce)');
 let net, R, W = [], past = [], next = [], picks = [];   // R 是解、W 是警告、picks 是 3D 上量測的位置
 let sel = null;      // 選到的東西：{n 接頭} 或 {p 管子} 或 {p, k 管子上第幾個元件}
 let tool = 'pick', bore = 52.5, tip = '';
+let guest = false;   // 從練習打開的題目不存檔，才不會蓋掉自己畫的圖
 
 const HOUR = 3600, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const TONE = {water:'#2e99d6', ethanol:'#20a38e', benzene:'#5aa15a', oil:'#b68a2b', glycerol:'#9386db', custom:'#6598af'};   // 只是方便分辨，不是真的顏色。亮度算過，在白紙和深色 3D 上對比都有 3:1，改的時候要一起顧到
@@ -242,7 +247,7 @@ const dev = () => sel && sel.k!==undefined ? net.pipes[sel.p].on[sel.k] : null;
 const snap = () => JSON.stringify({net, sel});
 function remember(){ past.push(snap()); if (past.length>100) past.shift(); next = []; }
 function restore(from, to){ if (!from.length) return; to.push(snap()); ({net, sel} = JSON.parse(from.pop())); picks = []; tip = ''; fitBoard(); refresh(true); }
-function load(s){ remember(); net = structuredClone(s.net); sel = s.sel && {...s.sel}; tip = s.tip; picks = []; tool = 'pick'; fitBoard(); refresh(true); view.home(); }
+function load(s){ remember(); net = structuredClone(s.net); sel = s.sel && {...s.sel}; tip = s.tip; picks = []; tool = 'pick'; sync(); fitBoard(); refresh(true); view.home(); }   // 先寫提示再算大小，提示兩行時才不會蓋到圖
 
 /* 改變管路形狀：做完整理一次（碰到就接通），再依座標找回剛剛選的東西 */
 function reshape(find){
@@ -255,7 +260,7 @@ function refresh(rebuild){
   R = solve(net); W = warnings(R);
   document.documentElement.style.setProperty('--fluid', TONE[net.fluid.k]);
   drawBoard(); if (rebuild) drawInspector(); drawLocal(); view.update(); drawAnswer(); drawPanel(); sync();
-  try { localStorage.setItem('pipe-flow', JSON.stringify(net)); } catch {}   // 只存在自己的瀏覽器，重新整理不會不見
+  if (!guest) try { localStorage.setItem('pipe-flow', JSON.stringify(net)); } catch {}   // 只存在自己的瀏覽器，重新整理不會不見
 }
 
 /* ========== 3. 畫板：側視圖，一格 1 公尺 ========== */
@@ -437,7 +442,7 @@ function fields(){               // 依選到的東西，列出能調的數值�
     {seg:[['globe', '球形閥'], ['gate', '閘閥']], get:() => c.kind, set:v => { c.kind = v; }, label:'種類'},
     ['開度', '%', lin(0, 100, 1), () => c.open*100, v => { c.open = clamp(v/100, 0, 1); }, 0]]];
   if (c?.t==='pump') return ['泵', [
-    {seg:[['curve', '給泵，求流量'], ['flow', '給流量，求揚程']], get:() => c.mode, set:v => { if (v==='flow') c.Q = Math.max(1e-5, +Math.abs(R.Q[sel.p]).toPrecision(3)) || c.Q; c.mode = v; }, label:'算法'},
+    {seg:[['curve', '給泵，求流量'], ['flow', '給流量，求揚程']], get:() => c.mode, set:v => { if (v==='flow' && R.Q[sel.p]) c.Q = Math.max(1e-5, +Math.abs(R.Q[sel.p]).toPrecision(3)); c.mode = v; }, label:'算法'},
     ...(c.mode==='flow' ? [['流量', 'm³/h', log(.1, 300), () => c.Q*HOUR, v => { c.Q = v/HOUR; }, 1e-4]] : [
       ['關閉揚程', 'm', log(1, 100), () => c.H0, v => { c.H0 = v; }, .1], ['最大流量', 'm³/h', log(1, 300), () => c.Qm*HOUR, v => { c.Qm = v/HOUR; }, .01]]),
     ['效率', '%', lin(10, 90, 1), () => c.eff*100, v => { c.eff = clamp(v/100, .01, 1); }, 1],
@@ -679,10 +684,11 @@ const TEXT = {                   // 警告：哪裡有問題、怎麼改
   fail:() => '這張圖算不出穩定的結果。檢查有沒有兩台「給流量」的泵串在一起。',
   source:() => '還沒有儲槽，液體沒有來源。選「儲槽」，點管子的一端。',
   shut:() => '閥關著，所以沒有流動。',
+  dry:() => '泵的吸入端沒有接到儲槽，多半是裝反了。選「泵」，再點它一次就會換方向。',
   weak:w => `泵的關閉揚程 ${num(w.H0)} m 不夠高，液體推不上去。`,
   high:w => `出口比液面高 ${num(w.want)} m，靠重力流不過去。加一台泵，或把儲槽抬高。`,
   still:() => '兩邊液面一樣高，沒有推動力，所以不會流。',
-  stuck:() => '推不動這個流量：前後有閥關著、吸入端沒有液體，或管子太細。',
+  stuck:() => '推不動這個流量：前後有閥關著，或管子太細。',
   brake:w => `不用泵也會流得比這快，泵現在反而在擋（揚程 ${num(w.H)} m）。`,
   cavitate:w => `泵會空蝕：可用的 NPSH 只有 ${num(w.have)} m，泵需要 ${raw(w.need)} m。把泵放低、吸入管加粗，或抬高液面。`,
   boil:() => '管內壓力低於液體的蒸氣壓，液體會氣化，實際流量會比算出來的小。',
@@ -704,7 +710,7 @@ function drawAnswer(){
   $('sub').textContent = [flowing && `${regime(t.Re)}，Re ${num(t.Re)}`, flowing && `流速 ${num(t.v)} m/s`, flowing && u.length===1 && flowText(B.through), fluidName()].filter(Boolean).join('　');
   const near = net.pipes[view.inside] && R.info[view.inside], m = measure() || (near?.Q ? `管內放大：${near.Re<=2100 ? '層流，速度是拋物線分布，中心流速是平均的 2 倍' : near.Re<4000 ? '過渡區，在層流和紊流之間跳動' : '紊流，速度比較平均，中心流速大約是平均的 1.2 倍'}。` : ''), w = W[0], msg = $('msg'); msg.classList.toggle('bad', !m && !!w && w.level>1);
   msg.textContent = m || (w ? TEXT[w.id](w) : net.pipes.length ? '點上面的玻璃管，看那裡的壓力；點兩個位置，看壓差。' : '');
-  $('note').textContent = `假設：穩定流動、管子全滿、不可壓縮的牛頓流體。K 值用 Geankoplis 表 2.10-1。3D 管徑放大 ${view.FAT} 倍` + (view.speed===1 ? '，流動是實際速度。' : view.speed>1 ? `，流動快轉 ${view.speed} 倍。` : `，流動慢放 ${num(1/view.speed, 2).replace(/\.0$/, '')} 倍。`);
+  $('note').textContent = `假設：穩定流動、管子全滿、不可壓縮的牛頓流體。K 值用 Geankoplis 表 5.1-1。3D 管徑放大 ${view.FAT} 倍` + (view.speed===1 ? '，流動是實際速度。' : view.speed>1 ? `，流動快轉 ${view.speed} 倍。` : `，流動慢放 ${num(1/view.speed, 2).replace(/\.0$/, '')} 倍。`);
 }
 
 let tab = 'energy';
@@ -803,12 +809,13 @@ const tabButtons = Object.keys(TABS).map(k => { const b = button('tabs', TABS[k]
 
 $('tabs').addEventListener('keydown', e => { const d = {ArrowRight:1, ArrowLeft:-1}[e.key], k = tabButtons.indexOf(document.activeElement); if (!d || k<0) return; const b = tabButtons[(k+d+tabButtons.length)%tabButtons.length]; b.focus(); b.click(); });
 
-try { const s = JSON.parse(localStorage.getItem('pipe-flow')); if (s?.pipes?.length && solve(s).good){ net = s; } } catch {}
+{ const [type, seed] = location.hash.slice(1).split('.'), m = Object.hasOwn(QUESTIONS, type) && +seed>0 && question(type, +seed).net; if (m){ guest = true; net = m; tip = `練習題「${QUESTIONS[type].name}」的管路。這裡的改動不會存檔。`; } }
+if (!net) try { const s = JSON.parse(localStorage.getItem('pipe-flow')); if (s?.pipes?.length && solve(s).good){ net = s; } } catch {}
 if (!net){ net = structuredClone(SAMPLES[0].net); sel = {...SAMPLES[0].sel}; tip = SAMPLES[0].tip; }
 let size = ''; const ro2 = new ResizeObserver(() => { const now = `${ed.clientWidth}x${ed.clientHeight}`; if (now===size) return; size = now; fitBoard(); refresh(true); }); ro2.observe(ed);
 let wide = 0; const ro3 = new ResizeObserver(() => { const w = $('panel').clientWidth; if (w===wide) return; wide = w; if (R) drawPanel(); }); ro3.observe($('panel'));
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => refresh());
-fitBoard(); refresh(true);
+sync(); fitBoard(); refresh(true);
 </script>
 </body>
 </html>

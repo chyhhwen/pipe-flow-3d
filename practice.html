@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>流體力學練習</title>
+<meta name="description" content="給化工系學生的流體力學練習：讀題、列式、推理，自己算到答案，算錯了會指出錯在哪一步。">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#15191b" media="(prefers-color-scheme:dark)">
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#ffffff,#15191b);--ink:light-dark(#10191d,#eef5f7);--ink2:light-dark(#4a5a61,#a8c0c8);--tint:light-dark(#a0195c,#ff8fc4);--on-tint:light-dark(#ffffff,#3d0520);--alert:light-dark(#b3300c,#ffb092);--fill:light-dark(rgba(16,25,29,.06),rgba(255,255,255,.1));--line:light-dark(rgba(16,25,29,.17),rgba(255,255,255,.2))}
+*{box-sizing:border-box;min-width:0}
+html{font-size:106.25%}
+body{max-width:44rem;margin:0 auto;padding:20px 20px 80px;background:var(--paper);color:var(--ink);font:1rem/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+h1{flex:1 1 auto;margin:0;font-size:1.45rem;line-height:1.2}
+h2{margin:28px 0 2px;font-size:1.2rem}
+p{margin:0}
+.soft{font-size:.88rem;color:var(--ink2)}
+#text{margin:10px 0 18px;font-size:1.06rem;line-height:1.75}
+button,select,input,.link{font:inherit;color:inherit}
+button,.link{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border:0;border-radius:22px;background:var(--fill);text-align:left;text-decoration:none;cursor:pointer}
+button.go{background:var(--tint);color:var(--on-tint)}
+select{flex:1 1 14rem;max-width:100%;height:44px;padding:0 14px;border:0;border-radius:22px;background:var(--fill);cursor:pointer}
+option,optgroup{color:var(--ink);background:var(--paper)}
+:focus-visible{outline:3px solid var(--tint);outline-offset:2px}
+.step{padding:16px 0;border-top:1px solid var(--line)}
+.step h3{margin:0 0 10px;font-size:1rem;font-weight:600}
+.step.path h3::before{content:"中間步驟　";font-weight:400;color:var(--ink2)}
+.opts{display:grid;gap:8px}
+.opts button{width:100%;border-radius:14px}
+[aria-pressed=true]{background:var(--tint);color:var(--on-tint)}
+.term{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:4px 0}
+.term div{display:flex;gap:6px}
+.term button{min-width:52px;justify-content:center;padding:8px}
+.num{display:flex;align-items:center;gap:10px}
+.num input{width:9.5rem;height:44px;padding:0 14px;border:0;border-radius:12px;background:var(--fill);font-variant-numeric:tabular-nums}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.why{margin:10px 0 0;padding:0;list-style:none;color:var(--alert)}
+.why:empty{display:none}
+.done h3{margin-bottom:4px}
+.done b{font-weight:600}
+.done .note{margin-top:4px;color:var(--ink2)}
+details{margin:26px 0 0;border-top:1px solid var(--line);padding-top:6px}
+summary{min-height:44px;padding:10px 0;cursor:pointer}
+table{border-collapse:collapse;font-size:.92rem}
+td{padding:4px 18px 4px 0;vertical-align:top}
+</style>
+</head>
+<body>
+<header><h1>流體力學練習</h1><a class="link" href="index.html">畫管路</a><select id="type" aria-label="選題目"></select><button class="again" type="button">換數字</button></header>
+<main>
+  <h2 id="name"></h2><p class="soft" id="ref"></p>
+  <p id="text"></p>
+  <div id="steps"></div>
+  <div class="step" id="end" hidden><h3 id="score" tabindex="-1"></h3><div class="acts"><button class="go again" type="button">換數字再練</button><button type="button" id="other">換一種題目</button><a class="link" id="see" target="_blank" rel="noopener">在 3D 裡看它流</a></div></div>
+</main>
+<details><summary>查表：K 值、粗糙度、摩擦係數、常數</summary>
+<table>
+<tr><td>突縮、離開大槽</td><td>0.55(1 − A₂/A₁)，用下游流速；A₁ 很大時是 0.55</td></tr>
+<tr><td>突擴、流進大槽</td><td>(1 − A₁/A₂)²，用上游流速；A₂ 很大時是 1</td></tr>
+<tr><td>90° 彎頭、45° 彎頭</td><td>0.75、0.35</td></tr>
+<tr><td>球形閥</td><td>全開 6.0、半開 9.5</td></tr>
+<tr><td>閘閥</td><td>全開 0.17、半開 4.5</td></tr>
+<tr><td>商用鋼管</td><td>ε = 0.046 mm</td></tr>
+<tr><td>鑄鐵管</td><td>ε = 0.26 mm</td></tr>
+<tr><td>層流的 f（Fanning）</td><td>16/Re，Re 小於 2,100</td></tr>
+<tr><td>紊流的 f（Fanning）</td><td>查課本圖 5.1-3，或用 1/√(4f) = −1.8 log[(ε/D ÷ 3.7)^1.11 + 6.9/Re]</td></tr>
+<tr><td>填充床（Ergun）</td><td>Δp/ΔL = 150μv′(1 − ε)²/(Dₚ²ε³) + 1.75ρv′²(1 − ε)/(Dₚε³)</td></tr>
+<tr><td>g、1 atm、R</td><td>9.807 m/s²、101,325 Pa、8,314.3 J/(kmol·K)</td></tr>
+</table></details>
+
+<script src="flow.js"></script>
+<script src="practice.js"></script>
+<script>
+const $ = id => document.getElementById(id), make = (tag, o={}, ...kids) => { const n = Object.assign(document.createElement(tag), o); n.append(...kids); return n; };
+let q, state, open;               // state 是每一步的狀態 {answer, tries, ok, helped}，open 是中間步驟打開了沒
+
+const groups = {}; for (const [k, t] of Object.entries(QUESTIONS)){ const g = groups[t.group] ||= $('type').appendChild(make('optgroup', {label:t.group})); g.append(new Option(t.name, k)); }
+const roll = type => { location.hash = `${type}.${1+Math.floor(Math.random()*9999)}`; };
+function start(){                 // 網址的 # 後面是「題型.題號」，同一個網址永遠是同一題，可以直接傳給別人
+  const [type, seed] = location.hash.slice(1).split('.'); if (!Object.hasOwn(QUESTIONS, type) || !(+seed>0)) return roll(Object.hasOwn(QUESTIONS, type) ? type : Object.keys(QUESTIONS)[0]);
+  q = question(type, +seed); state = q.steps.map(() => ({tries:0})); open = false;
+  const t = QUESTIONS[type]; $('type').value = type; $('name').textContent = t.name; $('ref').textContent = `Geankoplis 第 5 版 ${t.ref} 節　題號 ${+seed}`; $('text').textContent = q.text; $('see').href = `index.html#${type}.${+seed}`; $('see').hidden = !q.net;
+  $('steps').replaceChildren(); draw(); scrollTo(0, 0);
+}
+const shown = () => q.steps.map((s, i) => i).filter(i => !q.steps[i].path || open);
+
+function draw(focus){             // 一次只開一步，做完的留在上面
+  const list = shown(), now = list.find(i => !state[i].ok);
+  $('steps').replaceChildren(...list.filter(i => state[i].ok || i===now).map(i => i===now ? ask(i) : done(i)));
+  $('end').hidden = now!==undefined;
+  if (now===undefined){ const n = list.filter(i => !state[i].helped && state[i].tries===1).length; $('score').textContent = `做完了。${list.length} 步裡有 ${n} 步一次答對。`; if (focus) $('score').focus(); }
+  else if (focus) $('steps').lastChild.querySelector('h3').focus();
+}
+const TERM = {1:'正', '-1':'負', 0:'0'};
+function done(i){
+  const s = q.steps[i], a = s.kind==='pick' ? s.options.find(o => !o[1])[0] : s.kind==='terms' ? s.want.map((w, k) => `${BALANCE[k]}：${TERM[w]}`).join('　') : `${say3(s.want)} ${s.unit}`;
+  return make('div', {className:`step done${s.path ? ' path' : ''}`}, make('h3', {textContent:s.ask}), make('p', {}, make('b', {textContent:a}), state[i].helped ? '　（看了答案）' : ''), ...(s.note ? [make('p', {className:'note', textContent:s.note})] : []));
+}
+function ask(i){
+  const s = q.steps[i], st = state[i], box = make('div', {className:`step${s.path ? ' path' : ''}`}, make('h3', {textContent:s.ask, tabIndex:-1})), why = make('ul', {className:'why', role:'alert'}), acts = make('div', {className:'acts'}), mark = (list, on) => list.forEach(b => b.setAttribute('aria-pressed', b===on));
+  const say = lines => why.replaceChildren(...lines.map(t => make('li', {textContent:t})));
+  if (s.kind==='pick'){ const list = s.options.map(([t], k) => make('button', {type:'button', textContent:t, onclick:e => { st.answer = k; mark(list, e.currentTarget); say([]); }})); mark(list, list[st.answer]); box.append(make('div', {className:'opts', role:'group'}, ...list)); }
+  else if (s.kind==='terms'){ st.answer ||= []; BALANCE.forEach((name, k) => { const list = [1, -1, 0].map(v => make('button', {type:'button', textContent:TERM[v], onclick:e => { st.answer[k] = v; mark(list, e.currentTarget); say([]); }})); mark(list, list[[1, -1, 0].indexOf(st.answer[k])]); const row = make('div', {role:'group'}, ...list); row.setAttribute('aria-label', name); box.append(make('div', {className:'term'}, name, row)); }); }
+  else { const field = make('input', {type:'text', inputMode:'decimal', autocomplete:'off', value:st.answer||'', oninput:() => { st.answer = field.value; say([]); }, onkeydown:e => { if (e.key==='Enter' && !e.isComposing) check(); }}); field.setAttribute('aria-label', s.ask); box.append(make('p', {className:'num'}, field, s.unit)); if (!s.path) box.append(make('p', {className:'soft', textContent:`自己算到最後再填，差 ${s.tol}% 以內算對。`})); }
+  const check = () => { const r = judge(s, s.kind==='num' ? st.answer||'' : st.answer); if (s.kind==='num' && !(st.answer||'').trim()) return say(r.why); st.tries++; if (r.ok){ st.ok = true; return draw(true); } say(r.why); help(); };
+  const help = () => { acts.replaceChildren(make('button', {className:'go', type:'button', textContent:'對答案', onclick:check}));   // 錯過一次才給拆步驟，錯過兩次才給看答案
+    if (st.tries && !s.path && !open && s.kind==='num' && q.steps.some(x => x.path)) acts.append(make('button', {type:'button', textContent:'一步一步找錯', onclick:() => { open = true; draw(true); }}));
+    if (st.tries>1) acts.append(make('button', {type:'button', textContent:'看答案', onclick:() => { st.ok = st.helped = true; draw(true); }})); };
+  help(); box.append(why, acts); return box;
+}
+$('type').onchange = e => roll(e.target.value);
+document.querySelectorAll('.again').forEach(b => { b.onclick = () => roll(q.type); });
+$('other').onclick = () => { const all = Object.keys(QUESTIONS); roll(all[(all.indexOf(q.type)+1)%all.length]); };
+addEventListener('hashchange', start); start();
+</script>
+</body>
+</html>

@@ -30,15 +30,18 @@ button{height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--t
 <p>改過 flow.js 之後打開這頁。全部通過才上線；有不符的，按「複製結果」就能整份貼給別人看。</p>
 <button id="copy" type="button">複製結果</button>
 <h2>物性和摩擦係數：和查得到的值比</h2><ul id="data"></ul>
-<h2>課本例題：Geankoplis 第 2.10 節</h2>
+<h2>課本例題：Geankoplis 第 5.1 節（4 版是 2.10 節）</h2>
 <p>課本的 f 是從圖上讀的，這裡用 Colebrook 式算，所以差 1% 到 2% 是正常的。</p>
 <ul id="book"></ul>
-<h2>管件係數 K：Geankoplis 表 2.10-1、2.10-2，和 Perry 手冊</h2><ul id="fit"></ul>
+<h2>管件係數 K：Geankoplis 表 5.1-1、5.1-2，和 Perry 手冊</h2><ul id="fit"></ul>
 <h2>道理上一定要對的事</h2><ul id="logic"></ul>
 <h2>畫圖規則：碰到就接通</h2><ul id="draw"></ul>
 <h2>隨機亂畫的管路：流量守恆、能量收支、畫圖規則</h2><ul id="chaos"></ul>
 
+<h2>練習題庫：每種題型各出 200 題</h2><p>答案用另一種算法再算一次：放進 flow.js 解，或用數值積分。</p><ul id="drill"></ul>
+
 <script src="flow.js"></script>
+<script src="practice.js"></script>
 <script>
 const $ = id => document.getElementById(id), tally = [0, 0];
 function row(box, ok, name, detail){
@@ -62,10 +65,10 @@ const HOUR = 3600, copy = o => structuredClone(o), sample = word => copy(SAMPLES
 /* 2. 課本例題 */
 {
   const dp = (rho, mu, D, L, v, rough) => { const Re = rho*v*D/mu; return {Re, F:4*fanning(Re, rough)*L/D*v*v/2}; };
-  const x = dp(875, 1.13e-3, .00222, .317, .275, 0); near('book', '例 2.10-1 毛細管的雷諾數', x.Re, 473, .5); near('book', '例 2.10-2 毛細管的壓降', x.F*875, 640, .5, 'Pa');
-  const y = dp(801, 4.46e-3, .0525, 36.6, 4.57, .046/52.5); near('book', '例 2.10-3 鋼管的雷諾數', y.Re, 43090, .5); near('book', '例 2.10-3 鋼管的摩擦損失', y.F, 174.7, 2, 'J/kg');
-  near('book', '例 2.10-6 重力流的流量', flow(sample('2.10-6')), .223*.0283168*HOUR, 2, 'm³/h');
-  const u = pumps(solve(sample('2.10-7')))[0]; near('book', '例 2.10-7 泵的軸功率', u.power/1000, 1.182, 1, 'kW');
+  const x = dp(875, 1.13e-3, .00222, .317, .275, 0); near('book', '例 5.1-1 毛細管的雷諾數', x.Re, 473, .5); near('book', '例 5.1-2 毛細管的壓降', x.F*875, 640, .5, 'Pa');
+  const y = dp(801, 4.46e-3, .0525, 36.6, 4.57, .046/52.5); near('book', '例 5.1-3 鋼管的雷諾數', y.Re, 43090, .5); near('book', '例 5.1-3 鋼管的摩擦損失', y.F, 174.7, 2, 'J/kg');
+  near('book', '例 5.1-6 重力流的流量', flow(sample('5.1-6')), .223*.0283168*HOUR, 2, 'm³/h');
+  const u = pumps(solve(sample('5.1-7')))[0]; near('book', '例 5.1-7 泵的軸功率', u.power/1000, 1.182, 1, 'kW');
 }
 
 /* 3. 管件係數。從解出來的結果裡讀 K，確認畫出來的形狀有對到正確的係數 */
@@ -90,6 +93,7 @@ const HOUR = 3600, copy = o => structuredClone(o), sample = word => copy(SAMPLES
   const n = sample('縮管'), T = solve(n); yes('logic', '管子變細，流速變快、水柱變矮', T.info[1].v>T.info[0].v && T.state(1, .1).level<T.state(0, .9).level, `流速 ${T.info[0].v.toFixed(2)} → ${T.info[1].v.toFixed(2)} m/s，水柱 ${(T.state(0, .9).level-2).toFixed(2)} → ${(T.state(1, .1).level-2).toFixed(2)} m`);
   const a = copy(SAMPLES[0].net), b = copy(a), c = copy(a); b.pipes[0].on[1].open = .3; c.pipes[0].on[1].open = 0; yes('logic', '閥關小流量變少，關死就不流', flow(b)<flow(a) && flow(c)===0, `${flow(a).toFixed(2)} → ${flow(b).toFixed(2)} → ${flow(c).toFixed(2)} m³/h`);
   const w = copy(a); w.pipes[0].on[0].H0 = 3; yes('logic', '泵的關閉揚程不夠，液體不會倒流，也不會往上', flow(w)===0 && warnings(solve(w))[0]?.id==='weak', `流量 ${flow(w)}，警告 ${warnings(solve(w)).map(t => t.id)}`);
+  const back = copy(a); back.pipes[0].on[0].dir = -1; back.nodes[3].tank = undefined; yes('logic', '泵裝反、吸入端沒有儲槽，會說裝反了，不會怪揚程不夠', warnings(solve(back))[0]?.id==='dry', `警告 ${warnings(solve(back)).map(t => t.id)}`);
   const up6 = solve(plan([[0,0,2], [5,0], [5,6]], [[0,1,52.5], [1,2,52.5]])), hi = warnings(up6)[0]; yes('logic', '出口比液面高：流不過去，也不會從開口倒灌', up6.Q.every(q => q===0) && hi?.id==='high' && Math.abs(hi.want-4)<1e-6, `流量 ${up6.Q.join('、')}，提示出口高 ${hi?.want} m`);
   const q = copy(a), h = solve(a), up = pumps(h)[0]; Object.assign(q.pipes[0].on[0], {mode:'flow', Q:up.Q}); near('logic', '「給泵求流量」和「給流量求揚程」互相對得回來', pumps(solve(q))[0].H, up.H, .01, 'm');
   const loop = sample('封閉'), RL = solve(loop), L1 = pumps(RL)[0].H, tall = copy(loop); tall.nodes[2].y = tall.nodes[3].y = 30; [1, 3].forEach(i => { tall.pipes[i].len = drawn(loop, loop.pipes[i]); }); near('logic', '封閉迴路拉高 4 倍，管長不變，需要的揚程不變', pumps(solve(tall))[0].H, L1, .01, 'm');
@@ -123,6 +127,42 @@ const HOUR = 3600, copy = o => structuredClone(o), sample = word => copy(SAMPLES
   }
   yes('chaos', '每一張都算得出來', lost===0, `${n} 張圖、${pipes} 段管子，${lost} 張沒收斂，共 ${(performance.now()-t0).toFixed(0)} ms`);
   yes('chaos', '每個接頭流入等於流出', water_*HOUR<2e-3, `最大差 ${(water_*HOUR).toExponential(1)} m³/h`); yes('chaos', '泵和位差給的能量，等於提升加損失', energy<1e-3, `最大差 ${(energy*100).toExponential(1)}%`); yes('chaos', '碰到的管子都有接通，沒有重疊', broken===0, `${broken} 處違反`);
+}
+
+/* 7. 練習題庫 */
+{
+  const nums = t => t.match(/−?\d[\d.,]*/g).map(s => +s.replace('−', '-').replace(/[.,]$/, '').replace(/,/g, '')), A = mm => Math.PI*(mm/1000)**2/4, sum = (n, f) => { let t = 0; for (let i=0; i<n; i++) t += f((i+.5)/n)/n; return t; }, fr = (rho, mu, d, L, v, eps=.046) => darcy(rho*v*d/1000/mu, eps/d)*L/(d/1000)*v*v/2;
+  const again = {   // 每種題型：從題目文字讀出數字，用另一種算法算，回傳 [算出來, 應該是]
+    pumptest:(q, w) => { const [d1, p1, d2, p2, dz, Q, rho, , E, em] = nums(q.text), u = Q/HOUR, all = (p, d, z) => p*1000+rho*(u/A(d))**2/2+rho*G*z; return [(all(p2, d2, dz)-all(p1, d1, 0))*u/(E*1000*em/100)*100, w]; },
+    press:(q, w) => [pumps(solve(q.net))[0].power/1000, w],
+    gravity:q => [budget(solve(q.net)).through*HOUR, +q.text.match(/流量 (\d+)/)[1]],
+    trial:(q, w) => [budget(solve(q.net)).through*HOUR, w],
+    sizing:(q, w) => { const [rho, cp, Q, , L, h] = nums(q.text); return [fr(rho, cp/1000, w, L, Q/HOUR/A(w)), G*h]; },
+    laminar:(q, w) => { const [rho, q1, d, l, dp, D, L, z, Q] = nums(q.text), v1 = q1/6e4/A(d), mu = dp*1000*(d/1000)**2/(32*v1*l); return [(fr(rho, mu, D, L, Q/HOUR/A(D))+G*z)*rho/1000, w]; },
+    npsh:(q, w) => { const [t, , , , Q, d, L, , , , need] = nums(q.text), m = plan([[0,-1,1], [0,w], [9,w], [9,w-1], [12,w-1,1]], [[0,1,d,L-.1], [1,2,d,.2,pumpBy(.5, {mode:'flow', Q:Q/HOUR})], [2,3,d], [3,4,d]], water(t)), R = solve(m); return [pumps(R)[0].npsh-R.info[1].v**2/2/G, need]; },
+    power:(q, w) => { const [K, n, R, L, dp] = nums(q.text.split('再算')[1]), a = R/1000, s = dp*1000/(2*K*L), N = 400; let v = 0, Qs = 0; for (let i=N; i>0; i--){ const r = (i-.5)/N*a; v += (s*r)**(1/n)*a/N/2; Qs += v*2*Math.PI*r*a/N; v += (s*r)**(1/n)*a/N/2; } return [Qs/(Math.PI*a*a), w]; },
+    couette:(q, w) => { const [h, V, mu] = nums(q.text.split('再算')[1]), H = h/1000, c = w*1000/mu, N = 1000, run = slope => { let v = 0, t = 0; for (let i=0; i<N; i++){ const s = slope+c*H*(i+.5)/N; t += (v+s*H/N/2)*H/N; v += s*H/N; } return [v, t]; }, e0 = run(0)[0], e1 = run(1)[0]; return [1+run((V-e0)/(e1-e0))[1]/(V*H), 1]; },
+    film:(q, w) => { const [Q, W, b, rho, mu] = nums(q.text.split('再算')[1]), D = w/1000, g = rho*G*Math.cos(b*Math.PI/180), N = 400; let v = 0, t = 0; for (let i=N; i>0; i--){ const s = g*D*(i-.5)/N/mu*D/N; t += (v+s/2)*D/N; v += s; } return [t*W*6e4, Q]; },
+    drain:(q, w) => { const [Dt, d, L, f, K, H1, H2] = nums(q.text), N = 4000, dH = (H1-H2)/N; return [sum(N, x => N*dH*A(Dt*1000)/A(d)/Math.sqrt(2*G*(H2+(H1-H2)*x)/(1+K+4*f*L/(d/1000))))/60, w]; },
+    bend:(q, w) => { const [deg, d1, d2, Q, rho, p2] = nums(q.text), u = Q/HOUR, v1 = u/A(d1), v2 = u/A(d2), S1 = rho*u*v1+(p2*1000+rho*(v2*v2-v1*v1)/2)*A(d1), S2 = rho*u*v2+p2*1000*A(d2); return [Math.sqrt(S1*S1+S2*S2-2*S1*S2*Math.cos(deg*Math.PI/180)), w]; },
+    annulus:(q, w) => { const [D, d, , eps, , rho, cp, Q, n, l] = nums(q.text), S = Math.PI/4*(D*D-d*d)/1e6, wet = Math.PI*(D+d)/1000, De = 4*S/wet*1000; return [fr(rho, cp/1000, De, n*l, Q/HOUR/S, eps)*rho/1000, w]; },
+    spindle:(q, w) => { const [a, b, L, rpm, T] = nums(q.text.split('再算')[1].replace(/R[₁₂]/g, '')), N = 2000, h = (b-a)/N/1000, spin = sum(N, x => N*h*T/1000/(2*Math.PI*w*L/1000*(a/1000+(b-a)/1000*x)**3)); return [spin, rpm*2*Math.PI/60]; },   // 從扭矩把 dω/dr 積回轉速
+    manometer:(q, w) => { const [rho, , L, dz, rm, R] = nums(q.text.replace(/孔 \d/g, '')), low = -.7; let p = w*1000; p += rho*G*(0-low); p -= rm*G*R/1000; p -= rho*G*(dz-low-R/1000); return [1+p/(w*1000), 1]; },   // 沿著壓差計從孔 1 走到孔 2，最後要剩 0
+    dilute:(q, w) => { const [V0, c0, qi, ci, qo, V1] = nums(q.text), N = 4000, h = (V1-V0)*1000/(qi-qo)/N, f = (t, m) => qi*ci/1000-qo/1000*m/(V0+(qi-qo)*t/1000); let m = V0*c0; for (let i=0; i<N; i++){ const k = f((i)*h, m), k2 = f((i+.5)*h, m+k*h/2); m += k2*h; } return [m/V1, w]; },
+    cooler:(q, w) => { const [rho, cp, t1, Q, dz, P, , t2] = nums(q.text.replace('kg·K', '')), m = rho*Q/HOUR, hot = t1+P/m/cp, cold = hot-w/m/cp; return [t1-(cold-G*dz/1000/cp), t1-t2]; },
+    jet:(q, w) => { const [D, d, p, rho, a] = nums(q.text); let lo = 0, hi = 100; for (let i=0; i<60; i++){ const v = (lo+hi)/2, u = v*(d/D)**2; rho*(v*v-u*u)/2>p*1000 ? hi = v : lo = v; } const al = a*Math.PI/180; return [rho*A(d)*lo*lo*sum(2000, x => al*Math.sin(al*x)), w]; },   // 葉片每一小段受的離心力，取水平分量加起來
+    gas:(q, w) => { const [M, mu, D, eps, L, T, pg, kg] = nums(q.text.replace(/×10⁻⁵/, 'e-5').replace(/([\d.]+)e-5/, (_, x) => (+x*1e-5).toFixed(8))), rt = 8314.3*(T+273.15)/M, g = kg/HOUR/A(D), f = darcy(g*D/1000/mu, eps/D), N = 4000, dx = L*1000/N, s = p => -f*g*g*rt/(2*D/1000*p)/(1-g*g*rt/p/p); let p = pg*1000+ATM; for (let i=0; i<N; i++) p += s(p+s(p)*dx/2)*dx; return [p/1000, w]; },
+    venturi:(q, w) => { const [rho, D, d, h, rm, R, Cv] = nums(q.text), p = rho*G*h+(rm-rho)*G*R/1000, u = w/HOUR/A(d)/Cv, v = w/HOUR/A(D)/Cv; return [rho*(u*u-v*v)/2+rho*G*h, p]; },
+    compress:(q, w) => { const [M, g, atm, T, pg, V, n, , eff] = nums(q.text), a = atm*1000, b = pg*1000+ATM, rt = 8314.3*(T+273.15)/M, m = ATM/rt*V/60, r = (b/ATM)**(1/n), N = 4000, stage = sum(N, x => { const y = r**x; return Math.log(r)*rt*y**(-1/g)*y; }); return [n*stage*m/(eff/100)/1000, w]; },   // ∫v dp
+    bed:(q, w) => { const [D, L, dp, phi, e, h] = nums(q.text), F = props(water(20)), v = w/HOUR/A(D*1000), x = phi*dp/1000, Re = x*v*F.rho/F.mu/(1-e), fp = 150/Re+1.75; return [fp*F.rho*v*v/x*L*(1-e)/e**3/(F.rho*G), h+L]; },
+    fluidize:(q, w) => { const [D, mass, dp, phi, rp, rho, mu, e] = nums(q.text.replace(/([\d.]+)×10⁻⁵/, (_, x) => (+x*1e-5).toFixed(8))), S = A(D*1000), H = mass/rp/(1-e)/S, v = w/HOUR/S, x = phi*dp/1000, Re = x*v*rho/mu/(1-e); return [(150/Re+1.75)*rho*v*v/x*H*(1-e)/e**3*S, mass*(1-rho/rp)*G]; },   // 整床的壓降 × 面積 = 浮在流體裡的重量
+    agitate:(q, w) => { const [DT, Da, rpm, P, rho, , k] = nums(q.text), n = rpm/60, D2 = Da*k**(1/3), Np = P/(rho*n**3*Da**5), same = m => q.text.includes('單位體積') ? Np*rho*m**3*D2**5/k-P : m*D2-n*Da; let lo = 0, hi = n; for (let i=0; i<60; i++){ const m = (lo+hi)/2; same(m)>0 ? hi = m : lo = m; } return [Np*rho*lo**3*D2**5/(2*Math.PI*lo), w]; }
+  };
+  for (const [type, t] of Object.entries(QUESTIONS)){ let worst = 0, wrong = 0;
+    for (let s=1; s<=200; s++){ const q = question(type, s), last = q.steps.filter(x => x.kind==='num' && !x.path).pop(), [got, want] = again[type](q, last.want); worst = Math.max(worst, Math.abs(got/want-1)); if (/NaN|undefined|Infinity/.test(q.text+JSON.stringify(q.steps))) wrong++;
+      for (const x of q.steps) if (x.kind==='pick' ? x.options.filter(o => !o[1]).length!==1 || new Set(x.options.map(o => o[0])).size!==x.options.length : x.kind==='num' && (!judge(x, String(x.want)).ok || !judge(x, say3(x.want)).ok || x.slips.some(([v]) => judge(x, String(v)).ok))) wrong++; }
+    yes('drill', t.name, !(worst>.002) && !wrong, `答案最大差 ${(worst*100).toFixed(3)}%，批改有問題的 ${wrong} 處`); }
+  yes('drill', '看得懂各種寫法的數字', ['1,234', '1.234e3', '1.234×10³', '１２３４', ' 1234 '].every(s => parseAnswer(s)===1234) && isNaN(parseAnswer('12a')) && isNaN(parseAnswer('')), '1,234、1.234e3、1.234×10³、全形');
 }
 
 $('sum').textContent = `${tally[0]}/${tally[1]} 項通過。` + (tally[0]===tally[1] ? '可以上線。' : '有不符的項目，先不要上線。');

@@ -38,7 +38,7 @@ function props(f){
   };
 }
 
-/* 管件損失係數 K：Geankoplis 4 版表 2.10-1（紊流）、表 2.10-2（層流），和 Perry 手冊同一組。
+/* 管件損失係數 K：Geankoplis 5 版表 5.1-1（紊流）、表 5.1-2（層流），和 Perry 手冊同一組。4 版的編號是 2.10-1、2.10-2。
    表上沒有的三處用 Perry 補：三通直行 0.4，閘閥 3/4 開 0.9、1/4 開 24。 */
 const K = {
   bend:[[0, 45, 90, 180], [0, .35, .75, 1.5]],
@@ -213,6 +213,12 @@ function budget(R){
   return {...E, through, loss:E.pipe+E.fit+E.valve+E.out};
 }
 
+function starved(R, u){          // 泵的吸入端接不到儲槽：多半是裝反了，揚程加再大也沒用
+  const {net, at} = R, p = net.pipes[u.i], seen = new Set([u.c.dir>0 ? p.a : p.b]);
+  for (const n of seen){ if (net.nodes[n].tank || R.loops.some(m => m.includes(n))) return false; for (const j of at[n]) if (j!==u.i) seen.add(other(net.pipes[j], n)); }
+  return true;
+}
+
 /* 會出問題的地方，最嚴重的排前面。where 是要標記的位置 {i 管子, s} 或 {n 節點} */
 function warnings(R){
   const {net, fl, Q, H} = R, out = [], flowing = Q.some(q => q), add = (level, id, where, data) => out.push({level, id, where, ...data});
@@ -223,15 +229,16 @@ function warnings(R){
   if (tanks && !flowing){
     const shut = net.pipes.flatMap((p, i) => (p.on||[]).filter(c => c.t==='valve' && c.open<=0).map(c => ({i, s:c.at})));
     if (shut.length) add(2, 'shut', shut[0]);
-    else { const weak = list.find(u => u.c.mode==='curve');
+    else { const dry = list.find(u => starved(R, u)), weak = list.find(u => u.c.mode==='curve');
       const ends = net.nodes.map((n, i) => i).filter(i => !net.nodes[i].tank && R.at[i].length===1), low = ends.sort((a, b) => net.nodes[a].y-net.nodes[b].y)[0];
       const top = Math.max(...net.nodes.map((n, i) => n.tank ? H[i] : -Infinity)), want = low!==undefined ? net.nodes[low].y-top : NaN;
-      if (weak) add(2, 'weak', {i:weak.i, s:weak.c.at}, {H0:weak.c.H0});
+      if (dry) add(2, 'dry', {i:dry.i, s:dry.c.at});
+      else if (weak) add(2, 'weak', {i:weak.i, s:weak.c.at}, {H0:weak.c.H0});
       else if (list.length) add(2, 'stuck', {i:list[0].i, s:list[0].c.at});
       else if (want>=0) add(2, 'high', {n:low}, {want});
       else add(1, 'still', null); }
   }
-  if (flowing) for (const u of list) if (u.c.mode==='flow' && u.Q<.999*u.c.Q) add(2, 'stuck', {i:u.i, s:u.c.at});
+  if (flowing) for (const u of list) if (u.c.mode==='flow' && u.Q<.999*u.c.Q) add(2, starved(R, u) ? 'dry' : 'stuck', {i:u.i, s:u.c.at});
   for (const u of list) if (u.Q>0){
     if (u.H<-.01) add(1, 'brake', {i:u.i, s:u.c.at}, {H:u.H});
     if (u.npsh<u.c.npshr) add(2, 'cavitate', {i:u.i, s:u.c.at}, {have:u.npsh, need:u.c.npshr});
@@ -328,6 +335,6 @@ const SAMPLES = [
   ['看觀念', '虹吸', plan([[0,2,3], [0,7], [5,7], [5,0], [7,0]], [[0,1,40.89], [1,2,40.89], [2,3,40.89], [3,4,40.89]]), {p:1}, '最高的那段水柱往下掛，代表壓力比大氣低。'],
   ['看觀念', '泵空蝕', plan([[0,0,1.5], [0,4], [6,4], [6,8], [11,8,1.2]], [[0,1,52.5], [1,2,52.5,0,pumpBy(.45)], [2,3,52.5], [3,4,52.5]], water(80)), {p:1, k:0}, '水 80 °C，又要往上吸，泵的入口會冒氣泡。點空白處，把溫度調低看看。'],
   ['看觀念', '冷卻水循環（封閉迴路）', plan([[0,0], [10,0], [10,7], [0,7]], [[0,1,77.93,60,pumpBy(.3, {H0:12, Qm:60/3600}),valve(.66)], [1,2,77.93], [2,3,77.93,60], [3,0,77.93]]), {p:0, k:0}, '繞一圈回到原點，不用克服高度差，泵只要補摩擦損失。'],
-  ['對課本', '求泵的功率（Geankoplis 例 2.10-7）', plan([[0,0,2], [6,0], [6,14], [13,14,3]], [[0,1,102.26,55,pumpBy(.4, {mode:'flow', Q:5e-3})], [1,2,102.26,15], [2,3,102.26,100]]), {p:0, k:0}, '課本答案 1.182 kW。「算式」分頁列出每一步。'],
-  ['對課本', '求重力流的流量（Geankoplis 例 2.10-6）', plan([[2,6,7.29], [2,0], [4,0], [10,0], [10,3], [14,3]], [[0,1,102.26,5.1], [1,2,102.26,1], [2,3,52.5,38.1], [3,4,52.5,3.05], [4,5,52.5,15.24]], water(82.2)), {n:0}, '課本反過來問：流量 22.7 m³/h 時，液面要比出口高 10.3 m。']
+  ['對課本', '求泵的功率（Geankoplis 例 5.1-7）', plan([[0,0,2], [6,0], [6,14], [13,14,3]], [[0,1,102.26,55,pumpBy(.4, {mode:'flow', Q:5e-3})], [1,2,102.26,15], [2,3,102.26,100]]), {p:0, k:0}, '課本答案 1.182 kW。「算式」分頁列出每一步。'],
+  ['對課本', '求重力流的流量（Geankoplis 例 5.1-6）', plan([[2,6,7.29], [2,0], [4,0], [10,0], [10,3], [14,3]], [[0,1,102.26,5.1], [1,2,102.26,1], [2,3,52.5,38.1], [3,4,52.5,3.05], [4,5,52.5,15.24]], water(82.2)), {n:0}, '課本反過來問：流量 22.7 m³/h 時，液面要比出口高 10.3 m。']
 ].map(([group, name, net, sel, tip]) => ({group, name, net, sel, tip}));
