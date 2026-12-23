@@ -740,7 +740,7 @@ function drawSteps(box){         // 照課本的順序把數字代進去
     add('能量平衡', `−Wₛ = ${form} = ${nums} = <strong>${num(Ws)} J/kg</strong>`);
     add('揚程', `H = −Wₛ/g = ${num(W1)} ÷ 9.807 = <strong>${num(W1/G)} m</strong>`);
     if (u.length===1){ add('軸功率', `ρQ(−Wₛ)/η = ${raw(f.rho)} × ${num(q)} × ${num(W1)} ÷ ${raw(one.c.eff)} = <strong>${power(one.power)}</strong>`);
-      add('可用 NPSH', `(大氣壓 − 蒸氣壓)/ρg + 液面到泵的高度 − 吸入段摩擦 = ${num(air)} ${rise<0 ? '−' : '+'} ${num(Math.abs(rise))} − ${num(Math.max(0, air+rise-one.npsh))} = <strong>${num(one.npsh)} m</strong>，泵需要 ${raw(one.c.npshr)} m`); } }
+      add('可用 NPSH', `(大氣壓 − 蒸氣壓)/ρg + 液面到泵的高度 − 吸入段摩擦 − v²/2αg = ${num(air)} ${rise<0 ? '−' : '+'} ${num(Math.abs(rise))} − ${num(Math.max(0, air+rise-one.e-one.npsh))} − ${num(one.e)} = <strong>${num(one.npsh)} m</strong>，泵需要 ${raw(one.c.npshr)} m`); } }
   else add('能量平衡', `${form} = ${nums} = <strong>${Math.abs(Ws)<.005*F ? '0' : num(Ws)}</strong> <small>（流量未知時要試誤：先猜 v，算出 ΣF，直到加起來是 0；上面是試到最後的結果）</small>`);
   box.innerHTML = `<button class="copy" type="button">複製</button><ol class="steps">${li.join('')}</ol>`;
   box.querySelector('.copy').onclick = async e => { const text = [...box.querySelectorAll('li')].map((l, i) => `${i+1}. ${l.textContent.replace(/\s+/g, ' ').trim()}`).join('\n'); try { await navigator.clipboard.writeText(text); e.target.textContent = '已複製'; } catch { e.target.textContent = '請直接選取'; } setTimeout(() => { e.target.textContent = '複製'; }, 1800); };

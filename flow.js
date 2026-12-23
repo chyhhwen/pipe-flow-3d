@@ -197,8 +197,8 @@ function pumps(R){
   const out = [], {net, fl} = R;
   net.pipes.forEach((p, i) => (p.on||[]).forEach((c, k) => { if (c.t!=='pump') return;
     const part = R.parts[i].filter(t => t.kind==='pump' && t.at===c.at)[0], H = -c.dir*part.h, Q = c.dir*R.Q[i];
-    const inlet = R.state(i, c.at - c.dir*EPS);
-    out.push({i, k, c, H, Q, y:inlet.y, npsh:inlet.head - inlet.y + (ATM-fl.pv)/(fl.rho*G), power:fl.rho*G*Math.max(0, Q)*H/c.eff}); }));
+    const inlet = R.state(i, c.at - c.dir*EPS);   // NPSH 用入口的靜壓算，等於課本式 7.1-6 扣掉動能 e = v²/2αg（紊流 α = 1）
+    out.push({i, k, c, H, Q, y:inlet.y, npsh:(inlet.p + ATM - fl.pv)/(fl.rho*G), e:inlet.head-inlet.level, power:fl.rho*G*Math.max(0, Q)*H/c.eff}); }));
   return out;
 }
 
